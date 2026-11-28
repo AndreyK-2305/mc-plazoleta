@@ -2,8 +2,10 @@ package com.pragma.plazoleta.infrastructure.out.jpa.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
+@DynamicUpdate
 @Table(name = "dishes")
 @Getter
 @Setter

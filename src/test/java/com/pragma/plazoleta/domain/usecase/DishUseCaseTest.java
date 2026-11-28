@@ -1,7 +1,9 @@
 package com.pragma.plazoleta.domain.usecase;
 
 import com.pragma.plazoleta.domain.exception.CategoryNotFoundException;
+import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.exception.InvalidDishPriceException;
+import com.pragma.plazoleta.domain.exception.InvalidDishUpdateException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
 import com.pragma.plazoleta.domain.spi.ICategoryPersistencePort;
@@ -11,10 +13,16 @@ import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -46,6 +54,75 @@ class DishUseCaseTest {
                 1L,
                 2L
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+            "20000, New description, 20000, New description",
+            "20000, NULL, 20000, Classic hamburger",
+            "NULL, New description, 15000, New description"
+    })
+    void shouldUpdateOnlySuppliedFields(Integer price, String description, int expectedPrice, String expectedDescription) {
+        dish.setId(7L);
+        dish.setActive(false);
+        when(dishPersistencePort.findById(7L)).thenReturn(Optional.of(dish));
+
+        dishUseCase.updateDish(7L, price, description);
+
+        assertEquals(expectedPrice, dish.getPrice());
+        assertEquals(expectedDescription, dish.getDescription());
+        assertEquals(7L, dish.getId());
+        assertEquals("Hamburger", dish.getName());
+        assertEquals("https://example.com/hamburger.png", dish.getImageUrl());
+        assertEquals(1L, dish.getRestaurantId());
+        assertEquals(2L, dish.getCategoryId());
+        assertFalse(dish.isActive());
+        InOrder operations = inOrder(dishPersistencePort);
+        operations.verify(dishPersistencePort).findById(7L);
+        operations.verify(dishPersistencePort).updateDish(dish);
+        verifyNoMoreInteractions(dishPersistencePort);
+        verifyNoInteractions(restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @Test
+    void shouldRejectUpdateOfMissingDish() {
+        when(dishPersistencePort.findById(7L)).thenReturn(Optional.empty());
+
+        assertThrows(DishNotFoundException.class, () -> dishUseCase.updateDish(7L, 20000, null));
+
+        verify(dishPersistencePort).findById(7L);
+        verifyNoMoreInteractions(dishPersistencePort);
+        verifyNoInteractions(restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    void shouldRejectNonPositivePriceBeforeLookingUpDish(int price) {
+        assertThrows(InvalidDishPriceException.class, () -> dishUseCase.updateDish(7L, price, "New description"));
+
+        verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " \t\n", "\u2003"})
+    void shouldRejectBlankDescriptionBeforeLookingUpDish(String description) {
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, 20000, description));
+
+        verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @Test
+    void shouldRejectLongDescriptionBeforeLookingUpDish() {
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, "a".repeat(1001)));
+
+        verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @Test
+    void shouldRejectUpdateWithoutFieldsBeforeLookingUpDish() {
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, null));
+
+        verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
     }
 
     @Test

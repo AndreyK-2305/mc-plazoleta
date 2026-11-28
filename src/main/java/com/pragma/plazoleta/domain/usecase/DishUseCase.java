@@ -2,7 +2,9 @@ package com.pragma.plazoleta.domain.usecase;
 
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.exception.CategoryNotFoundException;
+import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.exception.InvalidDishPriceException;
+import com.pragma.plazoleta.domain.exception.InvalidDishUpdateException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
 import com.pragma.plazoleta.domain.spi.ICategoryPersistencePort;
@@ -28,5 +30,27 @@ public class DishUseCase implements IDishServicePort {
         if(!categoryPersistencePort.existsById(dish.getCategoryId())) throw new CategoryNotFoundException();
         dish.setActive(true);
         dishPersistencePort.saveDish(dish);
+    }
+
+    @Override
+    public void updateDish(Long dishId, Integer price, String description) {
+        if (price == null && description == null) {
+            throw new InvalidDishUpdateException("At least one of price or description is required");
+        }
+        if (price != null && price <= 0) {
+            throw new InvalidDishPriceException();
+        }
+        if (description != null && (description.isBlank() || description.length() > 1000)) {
+            throw new InvalidDishUpdateException("Description must be non-blank and at most 1000 characters");
+        }
+
+        Dish dish = dishPersistencePort.findById(dishId).orElseThrow(DishNotFoundException::new);
+        if (price != null) {
+            dish.setPrice(price);
+        }
+        if (description != null) {
+            dish.setDescription(description);
+        }
+        dishPersistencePort.updateDish(dish);
     }
 }
