@@ -2,8 +2,10 @@ package com.pragma.plazoleta.infrastructure.input.rest;
 
 import com.pragma.plazoleta.application.handler.IDishHandler;
 import com.pragma.plazoleta.domain.exception.CategoryNotFoundException;
+import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.exception.DomainException;
 import com.pragma.plazoleta.domain.exception.InvalidDishPriceException;
+import com.pragma.plazoleta.domain.exception.InvalidDishUpdateException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,9 +23,11 @@ import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -87,6 +91,60 @@ class DishRestControllerTest {
                 .andExpect(jsonPath("$.exception").doesNotExist());
 
         verify(handler).createDish(any());
+    }
+
+    @Test
+    void shouldPassPathIdAndPartialUpdateToHandler() throws Exception {
+        patchDish("{\"description\":\"New description\"}")
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(handler).updateDish(eq(7L), argThat(request ->
+                request.getPrice() == null && "New description".equals(request.getDescription())));
+    }
+
+    @Test
+    void shouldRejectInvalidUpdateFieldWithoutCallingHandler() throws Exception {
+        patchDish("{\"price\":0}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.price").value("Price must be greater than zero"));
+
+        verifyNoInteractions(handler);
+    }
+
+    @Test
+    void shouldUseLocalizedErrorForExplicitNull() throws Exception {
+        patchDish("{\"description\":null}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid dish request body"))
+                .andExpect(jsonPath("$.trace").doesNotExist());
+
+        verifyNoInteractions(handler);
+    }
+
+    @ParameterizedTest
+    @MethodSource("updateFailures")
+    void shouldMapUpdateDomainFailures(DomainException failure, int code, String message) throws Exception {
+        doThrow(failure).when(handler).updateDish(eq(7L), any());
+
+        patchDish("{\"price\":20000}")
+                .andExpect(status().is(code))
+                .andExpect(jsonPath("$.message").value(message))
+                .andExpect(jsonPath("$.trace").doesNotExist());
+
+        verify(handler).updateDish(eq(7L), any());
+    }
+
+    static Stream<Arguments> updateFailures() {
+        return Stream.of(
+                Arguments.of(new DishNotFoundException(), 404, "Dish not found"),
+                Arguments.of(new InvalidDishUpdateException("Invalid update"), 400, "Invalid update"),
+                Arguments.of(new InvalidDishPriceException(), 400, "Invalid Price")
+        );
+    }
+
+    private ResultActions patchDish(String json) throws Exception {
+        return mockMvc.perform(patch("/dishes/{id}", 7L).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     static Stream<Arguments> domainFailures() {

@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.jpa.adapter;
 
+import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.DishEntity;
@@ -10,6 +11,8 @@ import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantReposit
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
 
 @RequiredArgsConstructor
 public class DishJpaAdapter implements IDishPersistencePort {
@@ -38,5 +41,19 @@ public class DishJpaAdapter implements IDishPersistencePort {
         );
 
         dishRepository.save(entity);
+    }
+
+    @Override
+    @Transactional
+    public Optional<Dish> findById(Long id) {
+        return dishRepository.findForUpdateById(id).map(dishEntityMapper::toDish);
+    }
+
+    @Override
+    @Transactional
+    public void updateDish(Dish dish) {
+        DishEntity entity = dishRepository.findById(dish.getId()).orElseThrow(DishNotFoundException::new);
+        entity.setPrice(dish.getPrice());
+        entity.setDescription(dish.getDescription());
     }
 }

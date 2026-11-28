@@ -78,4 +78,14 @@ public class ControllerAdvisor {
                 exception.getMessage()
         );
     }
+
+    @ExceptionHandler(DishNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleDishNotFound(DishNotFoundException exception) {
+        return errorResponse(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler(InvalidDishUpdateException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidDishUpdate(InvalidDishUpdateException exception) {
+        return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
 }

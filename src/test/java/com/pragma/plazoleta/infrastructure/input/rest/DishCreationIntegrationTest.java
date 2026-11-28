@@ -28,6 +28,9 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -36,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -223,6 +227,159 @@ class DishCreationIntegrationTest {
                 .andExpect(jsonPath(properties + ".imageUrl.maxLength").value(2048))
                 .andExpect(jsonPath(properties + ".id").doesNotExist())
                 .andExpect(jsonPath(properties + ".active").doesNotExist());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{\"price\":20000,\"description\":\"New description\"}|20000|New description",
+            "{\"price\":20000}|20000|Classic hamburger",
+            "{\"description\":\"New description\"}|15000|New description"
+    })
+    void shouldPersistOnlySuppliedUpdateFields(String json, int price, String description) throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> expected = dishRow(id);
+        expected.put("price", price);
+        expected.put("description", description);
+
+        update(id, json)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        assertEquals(expected, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldIgnoreClientAttemptsToModifyOtherFields() throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> expected = dishRow(id);
+        expected.put("price", 20000);
+
+        update(id, """
+                {
+                    "price": 20000,
+                    "id": 77777,
+                    "name": "Different name",
+                    "imageUrl": "https://example.com/different.png",
+                    "active": true,
+                    "restaurantId": 77777,
+                    "categoryId": 77777
+                }
+                """).andExpect(status().isNoContent());
+
+        assertEquals(expected, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldPreserveDisjointConcurrentUpdates() throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> expected = dishRow(id);
+        expected.put("price", 20000);
+        expected.put("description", "New description");
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var requests = Executors.newVirtualThreadPerTaskExecutor()) {
+            var price = requests.submit(() -> {
+                start.await();
+                return update(id, "{\"price\":20000}").andReturn().getResponse().getStatus();
+            });
+            var description = requests.submit(() -> {
+                start.await();
+                return update(id, "{\"description\":\"New description\"}").andReturn().getResponse().getStatus();
+            });
+
+            start.countDown();
+            assertEquals(204, price.get(30, TimeUnit.SECONDS));
+            assertEquals(204, description.get(30, TimeUnit.SECONDS));
+        }
+
+        assertEquals(expected, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldReturnNotFoundWithoutInsertingDish() throws Exception {
+        update(UNKNOWN_ID, "{\"price\":20000}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Dish not found"));
+
+        assertEquals(0L, dishRepository.count());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "",
+            "{}",
+            "{\"active\":true}",
+            "{\"price\":0}",
+            "{\"price\":-1}",
+            "{\"price\":15000.9}",
+            "{\"price\":\"15000\"}",
+            "{\"price\":2147483648}",
+            "{\"price\":null,\"description\":\"New description\"}",
+            "{\"price\":20000,\"description\":null}",
+            "{\"price\":20000,\"description\":\" \"}",
+            "{\"description\":123}"
+    })
+    void shouldRejectInvalidUpdatesWithoutChangingStoredDish(String json) throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+
+        update(id, json).andExpect(status().isBadRequest());
+
+        assertEquals(before, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldRejectDescriptionAboveStorageLimitWithoutChangingDish() throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+
+        update(id, "{\"description\":\"" + "a".repeat(1001) + "\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.description").value("Description must not exceed 1000 characters"));
+
+        assertEquals(before, dishRow(id));
+    }
+
+    @Test
+    void shouldPublishDishPatchWithoutRemovingCreationEndpoints() throws Exception {
+        String operation = "$.paths['/dishes/{id}'].patch";
+        String properties = "$.components.schemas.DishUpdateRequestDto.properties";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/dishes'].post").exists())
+                .andExpect(jsonPath("$.paths['/restaurants'].post").exists())
+                .andExpect(jsonPath(operation + ".parameters[0].name").value("id"))
+                .andExpect(jsonPath(operation + ".parameters[0].in").value("path"))
+                .andExpect(jsonPath(operation + ".parameters[0].required").value(true))
+                .andExpect(jsonPath(operation + ".responses['204']").exists())
+                .andExpect(jsonPath(operation + ".responses['400']").exists())
+                .andExpect(jsonPath(operation + ".responses['404']").exists())
+                .andExpect(jsonPath(properties + ".price.type").value("integer"))
+                .andExpect(jsonPath(properties + ".description.type").value("string"))
+                .andExpect(jsonPath(properties + ".description.maxLength").value(1000))
+                .andExpect(jsonPath(properties + ".name").doesNotExist())
+                .andExpect(jsonPath(properties + ".active").doesNotExist());
+    }
+
+    private long persistInactiveDish() {
+        return dishRepository.saveAndFlush(new DishEntity(null, "Hamburger", 15000, "Classic hamburger",
+                "https://example.com/hamburger.png", restaurantRepository.findById(restaurantId).orElseThrow(),
+                categoryRepository.findById(categoryId).orElseThrow(), false)).getId();
+    }
+
+    private Map<String, Object> dishRow(long id) {
+        return jdbcTemplate.queryForMap("""
+                SELECT id, name, price, description, image_url, restaurant_id, category_id, active
+                FROM dishes WHERE id = ?
+                """, id);
+    }
+
+    private ResultActions update(long id, String json) throws Exception {
+        return mockMvc.perform(patch("/dishes/{id}", id).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private List<Map<String, Object>> categoryRows() {
