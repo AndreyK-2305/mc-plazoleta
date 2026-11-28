@@ -2,7 +2,7 @@
 
 `mc-plazoleta` is the food court microservice for the Pragma Power-Up backend challenge. The Gradle project and Spring Boot application are named `ms-plazoleta`.
 
-This phase establishes the application, the MySQL connection, and the test infrastructure. Restaurant business functionality, business endpoints, database migrations, and communication with the users microservice are not implemented yet.
+The application exposes restaurant creation and persists restaurants in MySQL after checking the owner's role through the users microservice. Administrator-only authorization is pending. The end-to-end check with both real microservices is planned for phase 2F.
 
 ## Technology
 
@@ -12,6 +12,8 @@ This phase establishes the application, the MySQL connection, and the test infra
 | Spring Boot Web, Validation, Data JPA, and DevTools | 3.5.14 |
 | Gradle Wrapper | 8.14.3 |
 | Spring Dependency Management | 1.1.7 |
+| Spring Cloud | 2025.0.3 |
+| Spring Cloud OpenFeign | 4.3.3 |
 | MySQL | 8.4 |
 | MapStruct | 1.6.3 |
 | Lombok MapStruct Binding | 0.2.0 |
@@ -22,7 +24,7 @@ Spring Boot manages the versions of MySQL Connector/J, Lombok, JUnit, Mockito, a
 
 ## Architecture
 
-The base package is `com.pragma.plazoleta`. The hexagonal architecture keeps business rules and ports in `domain`, request orchestration and mapping in `application`, and REST, persistence, documentation, and exception handling in `infrastructure`. The domain depends only on Java. Packages are introduced as their components are implemented.
+The base package is `com.pragma.plazoleta`. The hexagonal architecture keeps business rules and ports in `domain`, request orchestration and mapping in `application`, and REST, JPA, Feign, documentation, and exception handling in `infrastructure`. The domain depends only on Java.
 
 ## Local setup
 
@@ -52,21 +54,64 @@ From the same PowerShell session, load the application password resolved by Comp
 $composeConfig = docker compose config --format json | ConvertFrom-Json
 $env:DB_PASSWORD = $composeConfig.services.mysql.environment.MYSQL_PASSWORD
 Remove-Variable composeConfig
+$env:USERS_SERVICE_URL = 'http://localhost:8084'
 .\gradlew.bat bootRun
 ```
 
 The application listens on port `8085`. Spring Boot reads `DB_PASSWORD` from the process environment. To use a different database, set `DB_URL` and `DB_USERNAME` in that environment.
 
+Restaurant creation requires the users service. Set `USERS_SERVICE_URL` to its base URL if it differs from the default, `http://localhost:8084`. Plazoleta calls `GET /users/{id}/role` with a 3-second connection timeout and a 5-second read timeout. The users client disables redirects and uses Spring Cloud OpenFeign's default retry policy, which performs no Feign retries.
+
 - Swagger UI at [localhost:8085/swagger-ui/index.html](http://localhost:8085/swagger-ui/index.html)
 - OpenAPI JSON at [localhost:8085/v3/api-docs](http://localhost:8085/v3/api-docs)
+
+## Create a restaurant
+
+Send `POST /restaurants` with `Content-Type: application/json` and a body like the following. Use the ID of an existing user with the `OWNER` role.
+
+```json
+{
+  "name": "Restaurant 24",
+  "nit": "000900123456",
+  "address": "Main Street 123",
+  "phoneNumber": "+573000000000",
+  "logoUrl": "https://example.com/logo.png",
+  "ownerId": 1
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `201 Created` | The restaurant was saved. The response body is empty. |
+| `400 Bad Request` | Invalid request fields, a digits-only restaurant name, or a user without the `OWNER` role. |
+| `404 Not Found` | The users service reported that the owner does not exist. |
+| `409 Conflict` | A restaurant already has this NIT. |
+| `502 Bad Gateway` | The users service returned an unexpected status or an invalid response body. |
+| `503 Service Unavailable` | The connection to the users service failed or timed out. |
+
+Errors in this table have a `message` field. Request validation errors also include field-specific details in `errors`.
+
+### MySQL storage
+
+The `restaurants` table has a generated `BIGINT` primary key and a required `BIGINT` `owner_id` that references the users service by ID. All string columns are required.
+
+| Columns | Storage and limits |
+| --- | --- |
+| `name`, `address` | `VARCHAR(255)` each. |
+| `nit` | ASCII `VARCHAR(255)` with a unique index on the full value. Leading zeros are preserved. |
+| `logo_url` | `VARCHAR(2048)`. |
+| `phone_number` | `VARCHAR(13)`. An initial `+` counts toward the 13-character limit. |
+
+The `uk_restaurants_nit` unique index covers the full NIT. The application checks for duplicates before looking up the user, and MySQL enforces uniqueness at insert time if requests race. The adapter uses `saveAndFlush` and translates MySQL duplicate-key error 1062 for this named constraint to HTTP 409 through the REST exception handler.
 
 ## Run tests and view coverage
 
 ```powershell
 .\gradlew.bat clean test jacocoTestReport
+.\gradlew.bat bootJar
 ```
 
-The integration test starts a separate MySQL 8.4 container through Testcontainers and Spring Boot `@ServiceConnection`. It requires a running Docker engine and uses its own database connection details. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection` and route the real Feign client to a JDK HTTP server on a dynamic loopback port. The REST integration suite resets restaurant data between cases and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The suite runs independently of the development MySQL instance and the real users service. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 

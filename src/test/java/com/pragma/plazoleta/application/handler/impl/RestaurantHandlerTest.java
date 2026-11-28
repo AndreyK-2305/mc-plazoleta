@@ -1,0 +1,80 @@
+package com.pragma.plazoleta.application.handler.impl;
+
+import com.pragma.plazoleta.application.dto.request.RestaurantRequestDto;
+import com.pragma.plazoleta.application.mapper.IRestaurantRequestMapper;
+import com.pragma.plazoleta.domain.api.IRestaurantServicePort;
+import com.pragma.plazoleta.domain.exception.DomainException;
+import com.pragma.plazoleta.domain.exception.InvalidOwnerRoleException;
+import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
+import com.pragma.plazoleta.domain.model.Restaurant;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class RestaurantHandlerTest {
+
+    @Mock
+    private IRestaurantServicePort restaurantServicePort;
+
+    @Mock
+    private IRestaurantRequestMapper restaurantRequestMapper;
+
+    @InjectMocks
+    private RestaurantHandler restaurantHandler;
+
+    private RestaurantRequestDto restaurantRequest;
+    private Restaurant restaurant;
+
+    @BeforeEach
+    void setUp() {
+        restaurantRequest = new RestaurantRequestDto(
+                "Central 24", "001234567", "100 Main Street", "+573001234567",
+                "https://example.com/logo.png", 42L);
+        restaurant = new Restaurant(
+                restaurantRequest.getName(), restaurantRequest.getNit(), restaurantRequest.getAddress(),
+                restaurantRequest.getPhoneNumber(), restaurantRequest.getLogoUrl(), restaurantRequest.getOwnerId());
+        when(restaurantRequestMapper.toRestaurant(restaurantRequest)).thenReturn(restaurant);
+    }
+
+    @Test
+    void shouldMapRequestAndDelegateRestaurantCreation() {
+        restaurantHandler.createRestaurant(restaurantRequest);
+
+        InOrder calls = inOrder(restaurantRequestMapper, restaurantServicePort);
+        calls.verify(restaurantRequestMapper).toRestaurant(restaurantRequest);
+        calls.verify(restaurantServicePort).createRestaurant(restaurant);
+    }
+
+    @ParameterizedTest
+    @MethodSource("creationExceptions")
+    void shouldPropagateDomainExceptionUnchanged(DomainException expected) {
+        doThrow(expected).when(restaurantServicePort).createRestaurant(restaurant);
+
+        DomainException thrown = assertThrows(expected.getClass(),
+                () -> restaurantHandler.createRestaurant(restaurantRequest));
+
+        assertSame(expected, thrown);
+        verify(restaurantRequestMapper).toRestaurant(restaurantRequest);
+        verify(restaurantServicePort).createRestaurant(restaurant);
+    }
+
+    static Stream<DomainException> creationExceptions() {
+        return Stream.of(new RestaurantAlreadyExistsException(), new InvalidOwnerRoleException());
+    }
+}

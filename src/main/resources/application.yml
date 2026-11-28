@@ -16,5 +16,19 @@ spring:
     show-sql: true
     open-in-view: false
 
+  cloud:
+    openfeign:
+      client:
+        config:
+          users-service:
+            connectTimeout: 3000
+            readTimeout: 5000
+            followRedirects: false
+            responseInterceptor: com.pragma.plazoleta.infrastructure.out.feign.client.UserRoleResponseStatusInterceptor
+
+services:
+  users:
+    url: ${USERS_SERVICE_URL:http://localhost:8084}
+
 appDescription: "Pragma Powerup - Food Court Microservice"
 appVersion: "1.0.0"
