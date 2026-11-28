@@ -1,0 +1,95 @@
+package com.pragma.plazoleta.infrastructure.out.jpa.adapter;
+
+import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
+import com.pragma.plazoleta.domain.model.Restaurant;
+import com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity;
+import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IRestaurantEntityMapper;
+import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
+import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+
+import java.sql.SQLException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class RestaurantJpaAdapterTest {
+
+    private static final String NIT = "001234567";
+
+    @Mock
+    private IRestaurantRepository repository;
+
+    @Mock
+    private IRestaurantEntityMapper mapper;
+
+    @InjectMocks
+    private RestaurantJpaAdapter adapter;
+
+    private final Restaurant restaurant = new Restaurant("Restaurant 24", NIT, "Main Street",
+            "+573000000000", "https://example.com/logo.png", 42L);
+    private final RestaurantEntity entity = new RestaurantEntity();
+
+    @Test
+    void shouldMapAndFlushRestaurant() {
+        when(mapper.toEntity(restaurant)).thenReturn(entity);
+
+        adapter.saveRestaurant(restaurant);
+
+        verify(mapper).toEntity(restaurant);
+        verify(repository).saveAndFlush(entity);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldReturnWhetherNitExists(boolean exists) {
+        when(repository.existsByNit(NIT)).thenReturn(exists);
+
+        assertEquals(exists, adapter.existsByNit(NIT));
+        verify(repository).existsByNit(NIT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"uk_restaurants_nit", "restaurants.uk_restaurants_nit"})
+    void shouldTranslateDuplicateNit(String constraintName) {
+        when(mapper.toEntity(restaurant)).thenReturn(entity);
+        when(repository.saveAndFlush(entity)).thenThrow(integrityError(1062, constraintName));
+
+        assertThrows(RestaurantAlreadyExistsException.class, () -> adapter.saveRestaurant(restaurant));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+            "1062, PRIMARY",
+            "1062, uk_another_column",
+            "1062, NULL",
+            "1048, uk_restaurants_nit"
+    })
+    void shouldPropagateOtherIntegrityViolations(int errorCode, String constraintName) {
+        DataIntegrityViolationException failure = integrityError(errorCode, constraintName);
+        when(mapper.toEntity(restaurant)).thenReturn(entity);
+        when(repository.saveAndFlush(entity)).thenThrow(failure);
+
+        assertSame(failure, assertThrows(DataIntegrityViolationException.class,
+                () -> adapter.saveRestaurant(restaurant)));
+    }
+
+    private DataIntegrityViolationException integrityError(int errorCode, String constraintName) {
+        SQLException sqlException = new SQLException("Database rejected the insert", "23000", errorCode);
+        ConstraintViolationException violation = new ConstraintViolationException(
+                "Insert failed", sqlException, constraintName);
+        return new DataIntegrityViolationException("Could not persist restaurant", new IllegalStateException(violation));
+    }
+}
