@@ -104,6 +104,45 @@ The `restaurants` table has a generated `BIGINT` primary key and a required `BIG
 
 The `uk_restaurants_nit` unique index covers the full NIT. The application checks for duplicates before looking up the user, and MySQL enforces uniqueness at insert time if requests race. The adapter uses `saveAndFlush` and translates MySQL duplicate-key error 1062 for this named constraint to HTTP 409 through the REST exception handler.
 
+## Create a dish
+
+Send `POST /dishes` with `Content-Type: application/json`. Use the IDs of a restaurant and a category that already exist in Plazoleta.
+
+```json
+{
+  "name": "Hamburger",
+  "price": 15000,
+  "description": "Classic hamburger",
+  "imageUrl": "https://example.com/hamburger.png",
+  "restaurantId": 1,
+  "categoryId": 1
+}
+```
+
+The price must be a positive 32-bit JSON integer. Decimal values, exponent notation, and quoted numbers are rejected. The name, description, and image URL are required and limited to 255, 1000, and 2048 characters, respectively. Plazoleta assigns the dish ID and creates every dish as active. Owner-only authorization is pending.
+
+| Status | Meaning |
+| --- | --- |
+| `201 Created` | The dish was saved. The response body is empty. |
+| `400 Bad Request` | The request body, a required field, or the price is invalid. |
+| `404 Not Found` | The restaurant or category does not exist. |
+
+Errors include a `message` field. Bean Validation errors also include field-specific details in `errors`.
+
+### Categories and table relationships
+
+On startup, Plazoleta adds missing catalog entries by name and preserves existing entries.
+
+| Category | Description |
+| --- | --- |
+| `FAST_FOOD` | Fast food dishes |
+| `MAIN_COURSE` | Main course dishes |
+| `DRINKS` | Beverages |
+| `DESSERTS` | Sweet dishes |
+| `STARTERS` | Appetizers |
+
+`dishes.restaurant_id` references `restaurants.id` and `dishes.category_id` references `categories.id`. Both foreign keys are required. Each dish belongs to one restaurant and one category. Dish persistence uses existing parent rows, and deleting a dish leaves those rows in place.
+
 ## Run tests and view coverage
 
 ```powershell
@@ -111,7 +150,7 @@ The `uk_restaurants_nit` unique index covers the full NIT. The application check
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection` and route the real Feign client to a JDK HTTP server on a dynamic loopback port. The REST integration suite resets restaurant data between cases and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The suite runs independently of the development MySQL instance and the real users service. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, the database schema and foreign keys, and dish creation. Both suites run independently of the development MySQL instance and the real users service. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 
