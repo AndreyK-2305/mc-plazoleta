@@ -1,0 +1,24 @@
+name: ms-plazoleta
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ms-plazoleta-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: plazoleta_db
+      MYSQL_USER: plazoleta_app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the plazoleta .env file}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in the plazoleta .env file}
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mysql_data:
