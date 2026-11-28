@@ -67,6 +67,27 @@ class RestaurantRequestDtoTest {
         assertTrue(violations.stream().anyMatch(violation -> message.equals(violation.getMessage())));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "name, '', A, 255, Restaurant name must not exceed 255 characters",
+            "nit, '', 0, 255, NIT must not exceed 255 digits",
+            "address, '', A, 255, Address must not exceed 255 characters",
+            "logoUrl, https://example.com/, a, 2048, Logo URL must not exceed 2048 characters",
+            "phoneNumber, +, 0, 13, Phone number must not exceed 13 characters"
+    })
+    void shouldValidateLengthBoundary(String field, String prefix, String filler, int maximumLength, String message) {
+        String maximumValue = prefix + filler.repeat(maximumLength - prefix.length());
+
+        assertTrue(validator.validateValue(RestaurantRequestDto.class, field, maximumValue).isEmpty());
+
+        Set<ConstraintViolation<RestaurantRequestDto>> violations =
+                validator.validateValue(RestaurantRequestDto.class, field, maximumValue + filler);
+        assertEquals(1, violations.size());
+        ConstraintViolation<RestaurantRequestDto> violation = violations.iterator().next();
+        assertEquals(field, violation.getPropertyPath().toString());
+        assertEquals(message, violation.getMessage());
+    }
+
     @Test
     void shouldAcceptNitWithLeadingZeros() {
         assertTrue(validator.validateValue(RestaurantRequestDto.class, "nit", "001234567").isEmpty());

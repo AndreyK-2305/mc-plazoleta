@@ -6,8 +6,9 @@ import com.pragma.plazoleta.application.mapper.IRestaurantRequestMapper;
 import com.pragma.plazoleta.domain.api.IRestaurantServicePort;
 import com.pragma.plazoleta.domain.model.Restaurant;
 import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
 
-// Register this handler when the restaurant use case and its output adapters are available.
+@Service
 @RequiredArgsConstructor
 public class RestaurantHandler implements IRestaurantHandler {
 
