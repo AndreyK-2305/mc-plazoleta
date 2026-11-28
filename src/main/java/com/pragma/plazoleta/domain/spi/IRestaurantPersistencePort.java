@@ -7,4 +7,7 @@ public interface IRestaurantPersistencePort {
     boolean existsByNit(String nit);
 
     void saveRestaurant(Restaurant restaurant);
+
+    boolean existsById(Long id);
+
 }

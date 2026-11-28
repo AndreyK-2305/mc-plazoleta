@@ -1,10 +1,6 @@
 package com.pragma.plazoleta.infrastructure.exceptionhandler;
 
-import com.pragma.plazoleta.domain.exception.DomainException;
-import com.pragma.plazoleta.domain.exception.InvalidOwnerRoleException;
-import com.pragma.plazoleta.domain.exception.InvalidRestaurantNameException;
-import com.pragma.plazoleta.domain.exception.OwnerNotFoundException;
-import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
+import com.pragma.plazoleta.domain.exception.*;
 import com.pragma.plazoleta.infrastructure.exception.UserServiceResponseException;
 import com.pragma.plazoleta.infrastructure.exception.UserServiceUnavailableException;
 import org.springframework.http.HttpStatus;
@@ -58,5 +54,28 @@ public class ControllerAdvisor {
 
     private ResponseEntity<Map<String, String>> errorResponse(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(Map.of("message", message));
+    }
+
+    @ExceptionHandler(InvalidDishPriceException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidDishPrice(
+            InvalidDishPriceException exception
+    ) {
+        return errorResponse(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler({
+            RestaurantNotFoundException.class,
+            CategoryNotFoundException.class
+    })
+    public ResponseEntity<Map<String, String>> handleMissingDishReference(
+            DomainException exception
+    ) {
+        return errorResponse(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
     }
 }

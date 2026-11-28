@@ -1,0 +1,77 @@
+package com.pragma.plazoleta.application.handler.impl;
+
+import com.pragma.plazoleta.application.dto.request.DishRequestDto;
+import com.pragma.plazoleta.application.mapper.IDishRequestMapper;
+import com.pragma.plazoleta.domain.api.IDishServicePort;
+import com.pragma.plazoleta.domain.exception.CategoryNotFoundException;
+import com.pragma.plazoleta.domain.model.Dish;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class DishHandlerTest {
+
+    private final DishRequestDto request = new DishRequestDto("Hamburger", 15000, "Classic hamburger",
+            "https://example.com/hamburger.png", 1L, 2L);
+    private final Dish dish = new Dish("Hamburger", 15000, "Classic hamburger",
+            "https://example.com/hamburger.png", 1L, 2L);
+
+    @Mock
+    private IDishRequestMapper mapper;
+
+    @Mock
+    private IDishServicePort servicePort;
+
+    @InjectMocks
+    private DishHandler handler;
+
+    @Test
+    void shouldMapRequestAndDelegateToDomain() {
+        when(mapper.toDish(request)).thenReturn(dish);
+
+        handler.createDish(request);
+
+        InOrder interactions = inOrder(mapper, servicePort);
+        interactions.verify(mapper).toDish(request);
+        interactions.verify(servicePort).createDish(dish);
+        verifyNoMoreInteractions(mapper, servicePort);
+    }
+
+    @Test
+    void shouldPropagateDomainFailureWithoutFurtherOperations() {
+        CategoryNotFoundException failure = new CategoryNotFoundException();
+        when(mapper.toDish(request)).thenReturn(dish);
+        doThrow(failure).when(servicePort).createDish(dish);
+
+        assertSame(failure, assertThrows(CategoryNotFoundException.class, () -> handler.createDish(request)));
+
+        verify(mapper).toDish(request);
+        verify(servicePort).createDish(dish);
+        verifyNoMoreInteractions(mapper, servicePort);
+    }
+
+    @Test
+    void shouldPropagateMappingFailureWithoutInvokingDomain() {
+        IllegalStateException failure = new IllegalStateException("Mapping failed");
+        when(mapper.toDish(request)).thenThrow(failure);
+
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> handler.createDish(request)));
+
+        verify(mapper).toDish(request);
+        verifyNoMoreInteractions(mapper);
+        verifyNoInteractions(servicePort);
+    }
+}
