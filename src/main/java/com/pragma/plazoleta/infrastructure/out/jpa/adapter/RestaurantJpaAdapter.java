@@ -39,6 +39,11 @@ public class RestaurantJpaAdapter implements IRestaurantPersistencePort {
         }
     }
 
+    @Override
+    public boolean existsById(Long id) {
+        return restaurantRepository.existsById(id);
+    }
+
     private boolean isDuplicateNit(DataIntegrityViolationException exception) {
         for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
             if (cause instanceof ConstraintViolationException violation
