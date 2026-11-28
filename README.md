@@ -143,6 +143,41 @@ On startup, Plazoleta adds missing catalog entries by name and preserves existin
 
 `dishes.restaurant_id` references `restaurants.id` and `dishes.category_id` references `categories.id`. Both foreign keys are required. Each dish belongs to one restaurant and one category. Dish persistence uses existing parent rows, and deleting a dish leaves those rows in place.
 
+## Update a dish
+
+Send `PATCH /dishes/{id}` with `Content-Type: application/json` and the ID of an existing dish. You can update the price, the description, or both.
+
+```json
+{
+  "price": 18000,
+  "description": "Served with fries"
+}
+```
+
+This request updates only the price.
+
+```json
+{
+  "price": 18000
+}
+```
+
+This request updates only the description.
+
+```json
+{
+  "description": "Served with fries"
+}
+```
+
+Include at least one of `price` and `description`. Omitted fields keep their stored values. Explicit `null` is invalid for either field. The price must be a positive 32-bit JSON integer. The description must be a non-blank string of at most 1000 characters. The server ignores other fields in the request. Owner-only authorization is pending.
+
+| Status | Meaning |
+| --- | --- |
+| `204 No Content` | The dish was updated. The response body is empty. |
+| `400 Bad Request` | The request body or one of the update fields is invalid, or both update fields are absent. |
+| `404 Not Found` | The dish does not exist. |
+
 ## Run tests and view coverage
 
 ```powershell
@@ -150,7 +185,7 @@ On startup, Plazoleta adds missing catalog entries by name and preserves existin
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, the database schema and foreign keys, and dish creation. Both suites run independently of the development MySQL instance and the real users service. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation and updates. Both suites run independently of the development MySQL instance and the real users service. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 
