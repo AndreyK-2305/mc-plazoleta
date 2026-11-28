@@ -1,9 +1,12 @@
 package com.pragma.plazoleta.application.handler.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pragma.plazoleta.application.dto.request.DishRequestDto;
+import com.pragma.plazoleta.application.dto.request.DishUpdateRequestDto;
 import com.pragma.plazoleta.application.mapper.IDishRequestMapper;
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.exception.CategoryNotFoundException;
+import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +40,31 @@ class DishHandlerTest {
 
     @InjectMocks
     private DishHandler handler;
+
+    @Test
+    void shouldDelegatePartialUpdateWithoutUsingCreationMapper() throws Exception {
+        DishUpdateRequestDto update = new ObjectMapper().readValue("{\"price\":20000}", DishUpdateRequestDto.class);
+
+        handler.updateDish(7L, update);
+
+        verify(servicePort).updateDish(7L, 20000, null);
+        verifyNoMoreInteractions(servicePort);
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldPropagateUpdateFailure() throws Exception {
+        DishUpdateRequestDto update = new ObjectMapper().readValue(
+                "{\"description\":\"New description\"}", DishUpdateRequestDto.class);
+        DishNotFoundException failure = new DishNotFoundException();
+        doThrow(failure).when(servicePort).updateDish(7L, null, "New description");
+
+        assertSame(failure, assertThrows(DishNotFoundException.class, () -> handler.updateDish(7L, update)));
+
+        verify(servicePort).updateDish(7L, null, "New description");
+        verifyNoMoreInteractions(servicePort);
+        verifyNoInteractions(mapper);
+    }
 
     @Test
     void shouldMapRequestAndDelegateToDomain() {
