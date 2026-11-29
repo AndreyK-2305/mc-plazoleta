@@ -25,6 +25,7 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 public class SecurityConfiguration {
 
     private static final String OWNER_ROLE = "OWNER";
+    private static final String CUSTOMER_ROLE = "CUSTOMER";
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -56,7 +57,7 @@ public class SecurityConfiguration {
 
                         .requestMatchers(
                                 HttpMethod.GET, "/restaurants"
-                        ).hasRole("CUSTOMER")
+                        ).hasRole(CUSTOMER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.POST, "/restaurants/{restaurantId}/employees"
@@ -76,7 +77,10 @@ public class SecurityConfiguration {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/restaurants/*/dishes"
-                        ).hasRole("CUSTOMER")
+                        ).hasRole(CUSTOMER_ROLE)
+                        .requestMatchers(
+                                HttpMethod.POST, "/orders"
+                        ).hasRole(CUSTOMER_ROLE)
                         .anyRequest().denyAll()
                 )
 

@@ -15,12 +15,13 @@ Plazoleta authenticates requests with RS256 bearer tokens issued by the users se
 | Spring Cloud | 2025.0.3 |
 | Spring Cloud OpenFeign | 4.3.3 |
 | MySQL | 8.4 |
+| Flyway with MySQL support | 11.7.2 |
 | MapStruct | 1.6.3 |
 | Lombok MapStruct Binding | 0.2.0 |
 | Springdoc OpenAPI WebMVC UI | 2.8.17 |
 | JaCoCo | 0.8.13 |
 
-Spring Boot manages the versions of MySQL Connector/J, Lombok, JUnit, Mockito, and Testcontainers.
+Spring Boot manages the versions of Flyway, MySQL Connector/J, Lombok, JUnit, Mockito, and Testcontainers.
 
 ## Architecture
 
@@ -80,6 +81,8 @@ $env:JWT_PUBLIC_KEY = 'file:./.keys/public.pem'
 
 The application listens on port `8085`. Spring Boot reads `DB_PASSWORD` from the process environment. To use a different database, set `DB_URL` and `DB_USERNAME` in that environment.
 
+On an empty schema, startup runs Flyway migrations `V1` through `V3`, then Hibernate validates the result. Point the application at an empty development schema for a fresh local installation. Keep a legacy schema intact if you need its data.
+
 Restaurant creation requires the users service. Set `USERS_SERVICE_URL` to its base URL if it differs from the default, `http://localhost:8084`. Plazoleta calls `GET /users/{id}/role` with a 3-second connection timeout and a 5-second read timeout. The users client disables redirects and uses Spring Cloud OpenFeign's default retry policy, which performs no Feign retries.
 
 - Swagger UI at [localhost:8085/swagger-ui/index.html](http://localhost:8085/swagger-ui/index.html)
@@ -98,6 +101,7 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | `POST /dishes` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}/status` | 403 | Own restaurant | 403 | 403 | 401 |
+| `POST /orders` | 403 | 403 | 403 | Allowed | 401 |
 
 The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
 
@@ -365,6 +369,63 @@ The body must contain only `active` as a JSON boolean. Repeating the same reques
 | `401 Unauthorized` | The bearer token is missing or invalid. |
 | `403 Forbidden` | The caller lacks OWNER or does not own the restaurant. |
 | `404 Not Found` | The dish does not exist. |
+
+## Create an order
+
+Send `POST /orders` with `Content-Type: application/json` and a CUSTOMER JWT in `Authorization: Bearer <token>`. Plazoleta takes the customer ID from the validated token's subject. Use the ID of an existing restaurant and distinct active dishes from that restaurant.
+
+```json
+{
+  "restaurantId": 1,
+  "items": [
+    {"dishId": 5, "quantity": 2},
+    {"dishId": 8, "quantity": 1}
+  ]
+}
+```
+
+`restaurantId` and `dishId` must be positive 64-bit JSON integers. `quantity` must be a positive 32-bit JSON integer. `items` must be a non-empty array of non-null items. Additional fields and duplicate dish IDs are rejected. Put the full quantity for each dish on a single line.
+
+A successful response returns `201 Created` with the committed order ID.
+
+```json
+{"orderId": 1}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `201 Created` | The order, items, and initial event committed. The order starts in `PENDING`. |
+| `400 Bad Request` | Invalid JSON or fields, duplicate dishes, or a dish from another restaurant. |
+| `401 Unauthorized` | The bearer token is missing or invalid, including expired tokens. |
+| `403 Forbidden` | The caller lacks the CUSTOMER role. |
+| `404 Not Found` | A restaurant or dish does not exist. |
+| `409 Conflict` | A dish is inactive or the customer already has an active order in any restaurant. |
+
+Validation errors contain `message` and field-level `errors` when Bean Validation applies. A new order is allowed after the previous order reaches `CANCELLED` or `DELIVERED`. The initial event is recorded in the outbox as part of the same commit.
+
+## Order persistence
+
+`orders` references the local restaurant and stores customer and employee IDs as references to Users. `order_items` references the order and the dish, requires a positive quantity, and permits each dish once per order. Orders and events store UTC instants in `DATETIME(6)`. The mapper truncates the creation instant to microseconds once and the outbox record reuses it.
+
+The order starts in `PENDING` with no employee. `PENDING`, `IN_PREPARATION`, and `READY` are active. MySQL generates `active_customer_id` from the customer ID in those states. The unique index on that column enforces one active order per customer across restaurants and application instances. `CANCELLED` and `DELIVERED` produce `NULL`, so multiple historical orders can coexist.
+
+The Spring `IOrderServicePort` proxy starts the transaction before the active-order check and commits after persisting the order, items, and initial event. The order reads its dishes in one query ordered by ID with a pessimistic write lock. The locks are held until commit or rollback. An owner can disable a dish after the order commits, and the confirmed order keeps that dish. Public catalog queries continue to use their existing read path.
+
+`order_outbox` stores one initial event for each successful creation, with a UUID, `previous_status` and `published_at` set to `NULL`, and `new_status` set to `PENDING`. The pending index begins with `published_at`. The event is committed with the order. Event delivery remains pending.
+
+### Flyway migration and production baseline
+
+`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. The application uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
+
+For a populated HU 10 production schema without `flyway_schema_history`, stop writers, take a verified backup, and use a restore of that backup to rehearse the migration. Compare `SHOW CREATE TABLE` for `restaurants`, `categories`, `dishes`, and `restaurant_employees` against V1, including column types, foreign keys, indexes, and collations. Proceed only if the schemas match. Use a migration account and load `FLYWAY_URL`, `FLYWAY_USER`, and `FLYWAY_PASSWORD` from the deployment environment. From the project root, run Flyway CLI 11.7.2 with MySQL support.
+
+```powershell
+flyway '-locations=filesystem:src/main/resources/db/migration' '-baselineVersion=1' baseline
+flyway '-locations=filesystem:src/main/resources/db/migration' migrate
+flyway '-locations=filesystem:src/main/resources/db/migration' validate
+```
+
+Verify that the history shows version 1 as `BASELINE` and versions 2 and 3 as successful SQL migrations. Check that the legacy tables and their data were preserved before resuming writers. A fresh empty schema uses `migrate` directly and applies V1 as SQL.
 
 ## Run tests and view coverage
 

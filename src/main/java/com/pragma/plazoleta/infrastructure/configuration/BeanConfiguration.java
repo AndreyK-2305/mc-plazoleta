@@ -2,9 +2,12 @@ package com.pragma.plazoleta.infrastructure.configuration;
 
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.api.IEmployeeServicePort;
+import com.pragma.plazoleta.domain.api.IOrderServicePort;
 import com.pragma.plazoleta.domain.spi.IEmployeeProvisioningPort;
+import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.usecase.EmployeeUseCase;
+import com.pragma.plazoleta.domain.usecase.OrderUseCase;
 import com.pragma.plazoleta.infrastructure.out.feign.adapter.EmployeeServiceClientAdapter;
 import com.pragma.plazoleta.infrastructure.out.feign.client.IEmployeeFeignClient;
 import com.pragma.plazoleta.infrastructure.out.jpa.adapter.RestaurantEmployeeJpaAdapter;
@@ -21,19 +24,43 @@ import com.pragma.plazoleta.infrastructure.out.feign.adapter.UserServiceClientAd
 import com.pragma.plazoleta.infrastructure.out.feign.client.IUserFeignClient;
 import com.pragma.plazoleta.infrastructure.out.jpa.adapter.CategoryJpaAdapter;
 import com.pragma.plazoleta.infrastructure.out.jpa.adapter.DishJpaAdapter;
+import com.pragma.plazoleta.infrastructure.out.jpa.adapter.OrderJpaAdapter;
 import com.pragma.plazoleta.infrastructure.out.jpa.adapter.RestaurantJpaAdapter;
 import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IDishEntityMapper;
+import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IOrderEntityMapper;
 import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IRestaurantEntityMapper;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.ICategoryRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IDishRepository;
+import com.pragma.plazoleta.infrastructure.out.jpa.repository.IOrderRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Clock;
+
 @Configuration
 @EnableFeignClients(clients = {IUserFeignClient.class, IEmployeeFeignClient.class})
 public class BeanConfiguration {
+
+    @Bean
+    public Clock orderClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    public OrderJpaAdapter orderPersistencePort(IOrderRepository orders, IRestaurantRepository restaurants,
+                                                IDishRepository dishes, IOrderEntityMapper mapper,
+                                                EntityManager entityManager) {
+        return new OrderJpaAdapter(orders, restaurants, dishes, mapper, entityManager);
+    }
+
+    @Bean
+    public IOrderServicePort orderServicePort(IOrderPersistencePort orders, IRestaurantPersistencePort restaurants,
+                                              IDishPersistencePort dishes, Clock orderClock) {
+        return new TransactionalOrderService(new OrderUseCase(orders, restaurants, dishes, orderClock));
+    }
 
     @Bean
     public IEmployeeProvisioningPort employeeProvisioningPort(IEmployeeFeignClient employeeFeignClient) {

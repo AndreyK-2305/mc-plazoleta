@@ -68,7 +68,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.cloud.openfeign.client.config.employees-service.readTimeout=1000"
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
