@@ -84,6 +84,16 @@ public class ControllerAdvisor {
         return errorResponse(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 
+    @ExceptionHandler(InvalidEmployeeRequestException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidEmployee(InvalidEmployeeRequestException exception) {
+        return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler({EmployeeAssociationConflictException.class, EmployeeProvisioningConflictException.class})
+    public ResponseEntity<Map<String, String>> handleEmployeeConflict(DomainException exception) {
+        return errorResponse(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
     @ExceptionHandler(DishNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleDishNotFound(DishNotFoundException exception) {
         return errorResponse(HttpStatus.NOT_FOUND, exception.getMessage());

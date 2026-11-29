@@ -1,6 +1,15 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
 import com.pragma.plazoleta.domain.api.IDishServicePort;
+import com.pragma.plazoleta.domain.api.IEmployeeServicePort;
+import com.pragma.plazoleta.domain.spi.IEmployeeProvisioningPort;
+import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
+import com.pragma.plazoleta.domain.usecase.EmployeeUseCase;
+import com.pragma.plazoleta.infrastructure.out.feign.adapter.EmployeeServiceClientAdapter;
+import com.pragma.plazoleta.infrastructure.out.feign.client.IEmployeeFeignClient;
+import com.pragma.plazoleta.infrastructure.out.jpa.adapter.RestaurantEmployeeJpaAdapter;
+import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IRestaurantEmployeeEntityMapper;
+import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantEmployeeRepository;
 import com.pragma.plazoleta.domain.api.IRestaurantServicePort;
 import com.pragma.plazoleta.domain.spi.ICategoryPersistencePort;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
@@ -23,8 +32,26 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableFeignClients(clients = IUserFeignClient.class)
+@EnableFeignClients(clients = {IUserFeignClient.class, IEmployeeFeignClient.class})
 public class BeanConfiguration {
+
+    @Bean
+    public IEmployeeProvisioningPort employeeProvisioningPort(IEmployeeFeignClient employeeFeignClient) {
+        return new EmployeeServiceClientAdapter(employeeFeignClient);
+    }
+
+    @Bean
+    public IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort(
+            IRestaurantEmployeeRepository repository, IRestaurantEmployeeEntityMapper mapper) {
+        return new RestaurantEmployeeJpaAdapter(repository, mapper);
+    }
+
+    @Bean
+    public IEmployeeServicePort employeeServicePort(IRestaurantPersistencePort restaurants,
+                                                     IEmployeeProvisioningPort users,
+                                                     IRestaurantEmployeePersistencePort associations) {
+        return new EmployeeUseCase(restaurants, users, associations);
+    }
 
     @Bean
     public IRestaurantPersistencePort restaurantPersistencePort(
