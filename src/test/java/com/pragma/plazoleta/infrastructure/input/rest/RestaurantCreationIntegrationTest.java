@@ -48,14 +48,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,6 +83,7 @@ class RestaurantCreationIntegrationTest {
     private static final ExecutorService USERS_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
     private static final AtomicReference<List<String>> AUTHORIZATION = new AtomicReference<>(List.of());
     private static final AtomicInteger ROLE_LOOKUPS = new AtomicInteger();
+    private static final AtomicReference<StalledResponse> ROLE_LOOKUP_STALL = new AtomicReference<>();
     private static final HttpServer USERS_SERVER = startUsersServer();
 
     @FeignClient(name = "relay-control", url = "${services.users.url}")
@@ -197,7 +199,6 @@ class RestaurantCreationIntegrationTest {
             "2, 404, Restaurant owner not found",
             "3, 400, User must have the OWNER role",
             "4, 502, Invalid response from users service",
-            "5, 503, Users service is unavailable",
             "6, 502, Invalid response from users service",
             "7, 502, Invalid response from users service",
             "8, 502, Invalid response from users service",
@@ -211,6 +212,25 @@ class RestaurantCreationIntegrationTest {
                 .andExpect(jsonPath("$.message").value(message));
 
         assertEquals(0L, repository.count());
+    }
+
+    @Test
+    void shouldReturnServiceUnavailableWhenOwnerLookupTimesOut() throws Exception {
+        var response = new StalledResponse(new CountDownLatch(1), new CountDownLatch(1));
+        ROLE_LOOKUP_STALL.set(response);
+        try {
+            submit(requestFor(5L))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.message").value("Users service is unavailable"));
+
+            assertEquals(1, ROLE_LOOKUPS.get());
+            assertEquals(1L, response.closed().getCount(), "Users must still be holding the response open");
+            assertEquals(0L, repository.count());
+        } finally {
+            response.release().countDown();
+            ROLE_LOOKUP_STALL.set(null);
+            assertTrue(response.closed().await(5, TimeUnit.SECONDS), "Users must close the stalled exchange");
+        }
     }
 
     @Test
@@ -239,9 +259,10 @@ class RestaurantCreationIntegrationTest {
 
         String nit = "0".repeat(255);
         persistencePort.saveRestaurant(restaurantWithNit(nit));
+        Restaurant duplicate = restaurantWithNit(nit);
 
         assertThrows(RestaurantAlreadyExistsException.class,
-                () -> persistencePort.saveRestaurant(restaurantWithNit(nit)));
+                () -> persistencePort.saveRestaurant(duplicate));
         assertEquals(1L, repository.count());
         assertEquals(nit, repository.findAll().getFirst().getNit());
     }
@@ -442,7 +463,7 @@ class RestaurantCreationIntegrationTest {
 
         submit(requestFor(1L), token).andExpect(status().isCreated());
 
-        assertTrue(AUTHORIZATION.get().equals(List.of("Bearer " + token)),
+        assertEquals(List.of("Bearer " + token), AUTHORIZATION.get(),
                 "Users must receive one Authorization header with the original bearer token");
         assertEquals(1L, repository.count());
         assertTrue(!output.getAll().contains(token), "Bearer token must not appear in logs");
@@ -457,7 +478,7 @@ class RestaurantCreationIntegrationTest {
             assertEquals("OWNER", controlClient.getRole().role());
             assertTrue(AUTHORIZATION.get().isEmpty());
             assertEquals("OWNER", usersClient.getUserRole(1L).role());
-            assertTrue(AUTHORIZATION.get().equals(List.of("Bearer " + token)));
+            assertEquals(List.of("Bearer " + token), AUTHORIZATION.get());
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -493,6 +514,7 @@ class RestaurantCreationIntegrationTest {
     }
 
     private static void respondToRoleLookup(HttpExchange exchange) throws IOException {
+        StalledResponse stalledResponse = null;
         try (exchange) {
             ROLE_LOOKUPS.incrementAndGet();
             AUTHORIZATION.set(List.copyOf(exchange.getRequestHeaders().getOrDefault("Authorization", List.of())));
@@ -506,7 +528,10 @@ class RestaurantCreationIntegrationTest {
                 case "/users/2/role" -> sendJson(exchange, 404, "{\"message\":\"User not found\"}");
                 case "/users/3/role" -> sendJson(exchange, 200, "{\"role\":\"CUSTOMER\"}");
                 case "/users/4/role" -> sendJson(exchange, 500, "{\"message\":\"Upstream internal error\"}");
-                case "/users/5/role" -> stallResponse();
+                case "/users/5/role" -> {
+                    stalledResponse = ROLE_LOOKUP_STALL.get();
+                    stalledResponse.release().await(10, TimeUnit.SECONDS);
+                }
                 case "/users/6/role" -> sendJson(exchange, 201, "{\"role\":\"OWNER\"}");
                 case "/users/7/role" -> sendJson(exchange, 200, "{\"role\":");
                 case "/users/8/role" -> {
@@ -518,6 +543,12 @@ class RestaurantCreationIntegrationTest {
                 case "/users/11/role" -> sendJson(exchange, 403, "{\"message\":\"Forbidden\"}");
                 default -> exchange.sendResponseHeaders(404, -1);
             }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (stalledResponse != null) {
+                stalledResponse.closed().countDown();
+            }
         }
     }
 
@@ -528,11 +559,6 @@ class RestaurantCreationIntegrationTest {
         exchange.getResponseBody().write(body);
     }
 
-    private static void stallResponse() {
-        try {
-            Thread.sleep(Duration.ofSeconds(3));
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-        }
+    private record StalledResponse(CountDownLatch release, CountDownLatch closed) {
     }
 }

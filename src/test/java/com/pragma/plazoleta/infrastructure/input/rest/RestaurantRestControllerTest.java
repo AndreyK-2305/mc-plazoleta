@@ -14,6 +14,7 @@ import com.pragma.plazoleta.infrastructure.exception.UserServiceResponseExceptio
 import com.pragma.plazoleta.infrastructure.exception.UserServiceUnavailableException;
 import com.pragma.plazoleta.infrastructure.configuration.JwtConfiguration;
 import com.pragma.plazoleta.infrastructure.configuration.SecurityConfiguration;
+import com.pragma.plazoleta.application.handler.IDishHandler;
 import com.pragma.plazoleta.support.TestJwt;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -61,6 +62,9 @@ class RestaurantRestControllerTest {
 
     @MockitoBean
     private IRestaurantHandler handler;
+
+    @MockitoBean
+    private IDishHandler dishHandler;
 
     @Test
     void shouldCreateRestaurantWithEmptyResponse() throws Exception {

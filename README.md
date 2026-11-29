@@ -100,6 +100,8 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 
 The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
 
+CSRF protection is disabled because protected routes authenticate exclusively with JWTs explicitly supplied in the `Authorization` header. The API has no cookie, session, or HTTP Basic authentication, so a cross-site browser request cannot authenticate with credentials attached automatically by the browser.
+
 Restaurant creation forwards the original authenticated administrator bearer token to `GET /users/{id}/role` through the dedicated `users-service` Feign client. Feign logging is disabled for this client. A remote 401 or 403 remains a 502 upstream response error.
 
 ## Create a restaurant

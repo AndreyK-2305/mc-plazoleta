@@ -86,6 +86,7 @@ class EmployeeProvisioningIntegrationTest {
     private static final ConcurrentLinkedQueue<Call> CALLS = new ConcurrentLinkedQueue<>();
     private static final AtomicLong NEXT_ID = new AtomicLong(FIRST_EMPLOYEE);
     private static final AtomicReference<Integer> CREATE_OVERRIDE = new AtomicReference<>();
+    private static final AtomicReference<StalledResponse> CREATE_STALL = new AtomicReference<>();
     private static final AtomicInteger ACTIVATION_STATUS = new AtomicInteger(204);
     private static final AtomicBoolean ASSOCIATION_VISIBLE = new AtomicBoolean();
     private static final AtomicReference<JdbcTemplate> STUB_DATABASE = new AtomicReference<>();
@@ -158,9 +159,9 @@ class EmployeeProvisioningIntegrationTest {
         assertEquals(List.of("/internal/employees", "/internal/employees/100/activate",
                 "/internal/employees", "/internal/employees/100/activate"), CALLS.stream().map(Call::path).toList());
         for (Call call : CALLS) {
-            assertTrue(call.authorization().equals(List.of("Bearer " + ownerToken)), "Expected the original bearer");
+            assertEquals(List.of("Bearer " + ownerToken), call.authorization(), "Expected the original bearer");
             assertEquals(List.of(operationId.toString()), call.key());
-            assertTrue(call.serviceToken().equals(List.of(SERVICE_TOKEN)), "Expected only the internal credential");
+            assertEquals(List.of(SERVICE_TOKEN), call.serviceToken(), "Expected only the internal credential");
         }
         String output = logs.getAll();
         assertFalse(output.contains(PASSWORD) || output.contains(ownerToken) || output.contains(SERVICE_TOKEN),
@@ -181,7 +182,7 @@ class EmployeeProvisioningIntegrationTest {
 
         Call call = CALLS.remove();
         assertEquals("/users/1/role", call.path());
-        assertTrue(call.authorization().equals(List.of("Bearer " + adminToken)));
+        assertEquals(List.of("Bearer " + adminToken), call.authorization());
         assertTrue(call.serviceToken().isEmpty());
         assertTrue(call.key().isEmpty());
     }
@@ -237,7 +238,7 @@ class EmployeeProvisioningIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"400,400", "409,409", "401,502", "403,502", "404,502", "500,502", "202,502", "200,502", "201,502", "0,503"})
+    @CsvSource({"400,400", "409,409", "401,502", "403,502", "404,502", "500,502", "202,502", "200,502", "201,502"})
     void shouldNotAssociateOrActivateWhenCreationFails(int remoteStatus, int expectedStatus) throws Exception {
         CREATE_OVERRIDE.set(remoteStatus);
         submit(restaurantId, ownerToken, operationId.toString(), request()).andExpect(status().is(expectedStatus));
@@ -245,6 +246,25 @@ class EmployeeProvisioningIntegrationTest {
         assertEquals(0L, associationCount());
         assertTrue(OPERATIONS.isEmpty());
         assertEquals(List.of("/internal/employees"), CALLS.stream().map(Call::path).toList());
+    }
+
+    @Test
+    void shouldReturnServiceUnavailableWhenEmployeeCreationTimesOut() throws Exception {
+        var response = new StalledResponse(new CountDownLatch(1), new CountDownLatch(1));
+        CREATE_STALL.set(response);
+        try {
+            submit(restaurantId, ownerToken, operationId.toString(), request())
+                    .andExpect(status().isServiceUnavailable());
+
+            assertEquals(List.of("/internal/employees"), CALLS.stream().map(Call::path).toList());
+            assertEquals(1L, response.closed().getCount(), "Users must still be holding the response open");
+            assertEquals(0L, associationCount());
+            assertTrue(OPERATIONS.isEmpty());
+        } finally {
+            response.release().countDown();
+            CREATE_STALL.set(null);
+            assertTrue(response.closed().await(5, TimeUnit.SECONDS), "Users must close the stalled exchange");
+        }
     }
 
     @Test
@@ -395,6 +415,7 @@ class EmployeeProvisioningIntegrationTest {
     }
 
     private static void respond(HttpExchange exchange) throws IOException {
+        StalledResponse stalledResponse = null;
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
             Headers headers = exchange.getRequestHeaders();
@@ -414,7 +435,12 @@ class EmployeeProvisioningIntegrationTest {
             UUID key = UUID.fromString(headers.getFirst("Idempotency-Key"));
             JsonNode body = STUB_JSON.readTree(exchange.getRequestBody());
             if ("/internal/employees".equals(path)) {
-                create(exchange, key, body);
+                stalledResponse = CREATE_STALL.get();
+                if (stalledResponse == null) {
+                    create(exchange, key, body);
+                } else {
+                    stalledResponse.release().await(10, TimeUnit.SECONDS);
+                }
                 return;
             }
 
@@ -437,21 +463,19 @@ class EmployeeProvisioningIntegrationTest {
                 operation.active().set(true);
             }
             send(exchange, status, "{}");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (stalledResponse != null) {
+                stalledResponse.closed().countDown();
+            }
         }
     }
 
     private static void create(HttpExchange exchange, UUID key, JsonNode body) throws IOException {
         Integer override = CREATE_OVERRIDE.get();
         if (override != null) {
-            if (override == 0) {
-                try {
-                    Thread.sleep(2500);
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                }
-            } else {
-                send(exchange, override, "{\"employeeId\":\"invalid\"}");
-            }
+            send(exchange, override, "{\"employeeId\":\"invalid\"}");
             return;
         }
         if (body.has("ownerId") || body.path("roleId").asLong() != ROLE_ID || !body.hasNonNull("password")
@@ -482,6 +506,9 @@ class EmployeeProvisioningIntegrationTest {
         exchange.getResponseHeaders().set("Content-Type", "application/json");
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
+    }
+
+    private record StalledResponse(CountDownLatch release, CountDownLatch closed) {
     }
 
     private record Operation(long id, JsonNode body, AtomicBoolean active) {

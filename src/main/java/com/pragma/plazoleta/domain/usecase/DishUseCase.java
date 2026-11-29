@@ -3,6 +3,8 @@ package com.pragma.plazoleta.domain.usecase;
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.exception.*;
 import com.pragma.plazoleta.domain.model.Dish;
+import com.pragma.plazoleta.domain.model.DishSummary;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
 import com.pragma.plazoleta.domain.spi.ICategoryPersistencePort;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
@@ -85,6 +87,42 @@ public class DishUseCase implements IDishServicePort {
         }
 
         dishPersistencePort.updateDish(dish);
+    }
+
+    @Override
+    public PaginatedResult<DishSummary> listDishes(
+            Long restaurantId,
+            Long categoryId,
+            int page,
+            int size
+    ) {
+        if (page < 0) {
+            throw new InvalidPaginationException(
+                    "Page must be greater than or equal to zero"
+            );
+        }
+
+        if (size < 1 || size > 100) {
+            throw new InvalidPaginationException(
+                    "Size must be between 1 and 100"
+            );
+        }
+
+        if (!restaurantPersistencePort.existsById(restaurantId)) {
+            throw new RestaurantNotFoundException();
+        }
+
+        if (categoryId != null &&
+                !categoryPersistencePort.existsById(categoryId)) {
+            throw new CategoryNotFoundException();
+        }
+
+        return dishPersistencePort.listDishes(
+                restaurantId,
+                categoryId,
+                page,
+                size
+        );
     }
 
     @Override

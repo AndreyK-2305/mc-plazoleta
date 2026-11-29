@@ -11,7 +11,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.validation.Valid;
@@ -41,23 +40,23 @@ public class DishRestController {
             summary = "Create a dish",
             description = "Create an active dish for an existing restaurant and category"
     )
-    @ApiResponses({
-            @ApiResponse(
-                    responseCode = "201",
-                    description = "Dish created",
-                    content = @Content
-            ),
-            @ApiResponse(
-                    responseCode = "400",
-                    description = "Invalid request or dish price"
-            ),
-            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
-            @ApiResponse(responseCode = "403", description = "Restaurant owner role and ownership required"),
-            @ApiResponse(
-                    responseCode = "404",
-                    description = "Restaurant or category not found"
-            )
-    })
+
+    @ApiResponse(
+            responseCode = "201",
+            description = "Dish created",
+            content = @Content
+    )
+    @ApiResponse(
+            responseCode = "400",
+            description = "Invalid request or dish price"
+    )
+    @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")
+    @ApiResponse(responseCode = "403", description = "Restaurant owner role and ownership required")
+    @ApiResponse(
+            responseCode = "404",
+            description = "Restaurant or category not found"
+    )
+
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> createDish(
             @Valid @RequestBody DishRequestDto dishRequestDto,
@@ -76,13 +75,13 @@ public class DishRestController {
             summary = "Update a dish",
             description = "Update the price, the description, or both. Omitted fields retain their values."
     )
-    @ApiResponses({
-            @ApiResponse(responseCode = "204", description = "Dish updated", content = @Content),
-            @ApiResponse(responseCode = "400", description = "Invalid update request"),
-            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
-            @ApiResponse(responseCode = "403", description = "Restaurant owner role and ownership required"),
-            @ApiResponse(responseCode = "404", description = "Dish not found")
-    })
+
+    @ApiResponse(responseCode = "204", description = "Dish updated", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Invalid update request")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")
+    @ApiResponse(responseCode = "403", description = "Restaurant owner role and ownership required")
+    @ApiResponse(responseCode = "404", description = "Dish not found")
+
     @PatchMapping(
             path = "/{id}",
             consumes = MediaType.APPLICATION_JSON_VALUE

@@ -3,6 +3,8 @@ package com.pragma.plazoleta.infrastructure.input.rest;
 import com.pragma.plazoleta.application.dto.request.RestaurantRequestDto;
 import com.pragma.plazoleta.application.dto.response.PaginatedResponseDto;
 import com.pragma.plazoleta.application.dto.response.RestaurantSummaryResponseDto;
+import com.pragma.plazoleta.application.dto.response.DishSummaryResponseDto;
+import com.pragma.plazoleta.application.handler.IDishHandler;
 import com.pragma.plazoleta.application.handler.IRestaurantHandler;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -10,7 +12,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,23 +35,22 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 public class RestaurantRestController {
 
     private final IRestaurantHandler restaurantHandler;
+    private final IDishHandler dishHandler;
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "List restaurants for customers",
             description = "Returns a zero-based page ordered by name and ID ascending. Empty pages return 200.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Restaurant page", useReturnTypeSchema = true,
-                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-                            examples = @ExampleObject(value = """
+    @ApiResponse(responseCode = "200", description = "Restaurant page", useReturnTypeSchema = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    examples = @ExampleObject(value = """
                                     {
                                       "content":[{"id":1,"name":"Arepas del Valle","logoUrl":"https://example.com/arepas.png"}],
                                       "page":0,"size":10,"totalElements":1,"totalPages":1
                                     }
-                                    """))),
-            @ApiResponse(responseCode = "400", description = "Invalid page or size"),
-            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
-            @ApiResponse(responseCode = "403", description = "Customer role required")
-    })
+                                    """)))
+    @ApiResponse(responseCode = "400", description = "Invalid page or size")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")
+    @ApiResponse(responseCode = "403", description = "Customer role required")
     public PaginatedResponseDto<RestaurantSummaryResponseDto> listRestaurants(
             @Parameter(description = "Zero-based page number", schema = @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0"))
             @RequestParam(name = "page", defaultValue = "0") int page,
@@ -60,19 +61,34 @@ public class RestaurantRestController {
     }
 
     @Operation(summary = "Create a restaurant", description = "Create a restaurant for a user with the OWNER role.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Restaurant created", content = @Content),
-            @ApiResponse(responseCode = "400", description = "Invalid request, restaurant name, or owner role"),
-            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
-            @ApiResponse(responseCode = "403", description = "Administrator role required"),
-            @ApiResponse(responseCode = "404", description = "Restaurant owner not found"),
-            @ApiResponse(responseCode = "409", description = "A restaurant with this NIT already exists"),
-            @ApiResponse(responseCode = "502", description = "Invalid response from users service"),
-            @ApiResponse(responseCode = "503", description = "Users service is unavailable")
-    })
+    @ApiResponse(responseCode = "201", description = "Restaurant created", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Invalid request, restaurant name, or owner role")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")
+    @ApiResponse(responseCode = "403", description = "Administrator role required")
+    @ApiResponse(responseCode = "404", description = "Restaurant owner not found")
+    @ApiResponse(responseCode = "409", description = "A restaurant with this NIT already exists")
+    @ApiResponse(responseCode = "502", description = "Invalid response from users service")
+    @ApiResponse(responseCode = "503", description = "Users service is unavailable")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> createRestaurant(@Valid @RequestBody RestaurantRequestDto restaurantRequestDto) {
         restaurantHandler.createRestaurant(restaurantRequestDto);
         return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @GetMapping("/{restaurantId}/dishes")
+    public ResponseEntity<PaginatedResponseDto<DishSummaryResponseDto>> listDishes(
+            @PathVariable("restaurantId") Long restaurantId,
+            @RequestParam(name = "categoryId", required = false) Long categoryId,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "10") int size
+    ) {
+        return ResponseEntity.ok(
+                dishHandler.listDishes(
+                        restaurantId,
+                        categoryId,
+                        page,
+                        size
+                )
+        );
     }
 }

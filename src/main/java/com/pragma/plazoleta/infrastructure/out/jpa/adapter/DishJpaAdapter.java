@@ -2,6 +2,9 @@ package com.pragma.plazoleta.infrastructure.out.jpa.adapter;
 
 import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
+import com.pragma.plazoleta.domain.model.DishSummary;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
+import com.pragma.plazoleta.domain.model.RestaurantSummary;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.DishEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IDishEntityMapper;
@@ -10,6 +13,9 @@ import com.pragma.plazoleta.infrastructure.out.jpa.repository.IDishRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -54,6 +60,35 @@ public class DishJpaAdapter implements IDishPersistencePort {
     public void updateDishStatus(Dish dish) {
         DishEntity entity = dishRepository.findById(dish.getId()).orElseThrow(DishNotFoundException::new);
         entity.setActive(dish.isActive());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaginatedResult<DishSummary> listDishes(
+            Long restaurantId,
+            Long categoryId,
+            int page,
+            int size
+    ) {
+        PageRequest request = PageRequest.of(
+                page,
+                size,
+                Sort.by("id").ascending()
+        );
+
+        Page<DishSummary> result = dishRepository.findActiveDishes(
+                restaurantId,
+                categoryId,
+                request
+        );
+
+        return new PaginatedResult<>(
+                result.getContent(),
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages()
+        );
     }
 
     @Override
