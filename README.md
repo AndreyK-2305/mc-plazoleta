@@ -59,6 +59,7 @@ Copy-Item -LiteralPath '..\ms-usuarios\.keys\public.pem' -Destination '.keys\pub
 | --- | --- |
 | `JWT_PUBLIC_KEY` | Public key resource. Defaults to `file:./.keys/public.pem`. |
 | `USERS_SERVICE_URL` | Users service base URL. Defaults to `http://localhost:8084`. |
+| `INTERNAL_SERVICE_TOKEN` | Shared credential for the dedicated employee client. Use the same value as the users service. Employee provisioning fails closed while this value is empty. |
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD` | Application password and MySQL initialization password. |
 | `DB_URL`, `DB_USERNAME` | Optional database URL and username overrides. |
 
@@ -91,6 +92,7 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | Endpoint | ADMIN | OWNER | EMPLOYEE | CUSTOMER | Anonymous |
 | --- | --- | --- | --- | --- | --- |
 | `POST /restaurants` | Allowed | 403 | 403 | 403 | 401 |
+| `POST /restaurants/{restaurantId}/employees` | 403 | Own restaurant | 403 | 403 | 401 |
 | `POST /dishes` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
 
@@ -217,6 +219,47 @@ Include at least one of `price` and `description`. Omitted fields keep their sto
 | `403 Forbidden` | The authenticated user lacks the required permission. |
 | `404 Not Found` | The dish does not exist. |
 
+## Provision a restaurant employee
+
+Send `POST /restaurants/{restaurantId}/employees` with an OWNER bearer token, `Content-Type: application/json`, and a UUID in the `Idempotency-Key` header. Generate the key once per operation with `[guid]::NewGuid().ToString()` in PowerShell. Reuse it with the same restaurant and request data on every retry.
+
+```json
+{
+  "name": "Carlos",
+  "lastName": "Perez",
+  "documentNumber": "1092000000",
+  "phoneNumber": "+573000000000",
+  "email": "employee@example.com",
+  "roleId": 3,
+  "password": "<employee-password>"
+}
+```
+
+Use the current role ID for EMPLOYEE from the users service. The example value is illustrative. The document number must contain only digits and the phone number allows an initial `+` within its 13-character limit. The password is limited to 72 UTF-8 bytes. The user ID used for the ownership check comes from the validated JWT.
+
+| Status | Meaning |
+| --- | --- |
+| `201 Created` | The employee is associated and active. The response is `{"employeeId":10}`. A successful retry returns the same ID. |
+| `400 Bad Request` | Invalid UUID, request data, or EMPLOYEE role ID. |
+| `401 Unauthorized` | Missing or invalid bearer token. |
+| `403 Forbidden` | The caller lacks OWNER or does not own the restaurant. |
+| `404 Not Found` | The restaurant does not exist. |
+| `409 Conflict` | Duplicate email, conflicting request for the same UUID, or an existing association to another restaurant. |
+| `502 Bad Gateway` | Unexpected response or rejection of the internal credentials by Users. |
+| `503 Service Unavailable` | The users service is unreachable or timed out. |
+
+Plazoleta checks ownership before contacting Users. It asks Users to create or recover a disabled employee, commits the association locally, and then requests activation. The dedicated Feign client forwards the original bearer, operation UUID, and configured `X-Service-Token`. Its request logging and redirects are disabled. Restaurant role lookup retains its separate bearer relay.
+
+The `restaurant_employees` table contains an auto-generated `id`, a required `restaurant_id` foreign key to `restaurants`, and a required unique `employee_id`. The employee ID refers to Users. The table stores association identifiers only. The local write serializes concurrent association attempts, accepts a repeat for the same restaurant, and rejects attempts to move an employee to another restaurant.
+
+If the local association fails after remote creation, the employee remains disabled. If activation fails after the local commit, the association stays in place. Retry the original UUID and payload to recover the same employee and finish provisioning. A timeout can leave the remote outcome unknown, so preserve the operation UUID and avoid creating a replacement account.
+
+### Verify with both real services
+
+1. Apply the Users HU 06 schema following its README and start both services. Configure the same `INTERNAL_SERVICE_TOKEN` in both processes and use the Users public RSA key in Plazoleta. Keep the credential in the local environment or secret store.
+2. Sign in to Users as the owner of an existing restaurant and authorize in Plazoleta Swagger with that bearer token. Resolve the installed EMPLOYEE role ID in Users.
+3. Submit the employee request on that restaurant with a new UUID, then repeat the same request with the original UUID. Check that both return 201 with the same employee ID and that the employee can sign in to Users after activation.
+
 ## Run tests and view coverage
 
 ```powershell
@@ -224,7 +267,7 @@ Include at least one of `price` and `description`. Omitted fields keep their sto
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation and updates. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation and updates. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 
