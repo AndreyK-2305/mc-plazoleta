@@ -52,6 +52,10 @@ public class SecurityConfiguration {
                         ).hasRole("ADMIN")
 
                         .requestMatchers(
+                                HttpMethod.GET, "/restaurants"
+                        ).hasRole("CUSTOMER")
+
+                        .requestMatchers(
                                 HttpMethod.POST, "/restaurants/{restaurantId}/employees"
                         ).hasRole("OWNER")
 

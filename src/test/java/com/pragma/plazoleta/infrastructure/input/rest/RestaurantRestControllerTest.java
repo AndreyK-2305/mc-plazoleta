@@ -2,6 +2,9 @@ package com.pragma.plazoleta.infrastructure.input.rest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pragma.plazoleta.application.dto.request.RestaurantRequestDto;
+import com.pragma.plazoleta.application.dto.response.PaginatedResponseDto;
+import com.pragma.plazoleta.application.dto.response.RestaurantSummaryResponseDto;
+import com.pragma.plazoleta.domain.exception.InvalidPaginationException;
 import com.pragma.plazoleta.application.handler.IRestaurantHandler;
 import com.pragma.plazoleta.domain.exception.InvalidOwnerRoleException;
 import com.pragma.plazoleta.domain.exception.InvalidRestaurantNameException;
@@ -20,6 +23,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -28,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.net.ConnectException;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -35,6 +40,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -120,6 +127,58 @@ class RestaurantRestControllerTest {
                 Arguments.of(new UserServiceUnavailableException(new ConnectException("Connection refused")), 503,
                         "Users service is unavailable")
         );
+    }
+
+    @Test
+    void shouldUsePaginationDefaultsAndReturnOnlyPublicRestaurantFields() throws Exception {
+        when(handler.listRestaurants(0, 10)).thenReturn(new PaginatedResponseDto<>(
+                List.of(new RestaurantSummaryResponseDto(1L, "Arepas", "https://example.com/logo.png")),
+                0, 10, 1, 1));
+
+        mockMvc.perform(get("/restaurants").header("Authorization", "Bearer " + TestJwt.token("CUSTOMER", 1L)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {
+                          "content": [{"id": 1, "name": "Arepas", "logoUrl": "https://example.com/logo.png"}],
+                          "page": 0, "size": 10, "totalElements": 1, "totalPages": 1
+                        }
+                        """, org.springframework.test.json.JsonCompareMode.STRICT));
+
+        verify(handler).listRestaurants(0, 10);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"page, abc", "size, abc", "page, 2147483648"})
+    void shouldRejectNonNumericOrOutOfRangeIntegerParameters(String param, String value) throws Exception {
+        mockMvc.perform(get("/restaurants").param(param, value)
+                        .header("Authorization", "Bearer " + TestJwt.token("CUSTOMER", 1L)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(handler);
+    }
+
+    @Test
+    void shouldTranslateInvalidPaginationToBadRequest() throws Exception {
+        when(handler.listRestaurants(0, 0)).thenThrow(new InvalidPaginationException("Invalid size"));
+
+        mockMvc.perform(get("/restaurants").param("size", "0")
+                        .header("Authorization", "Bearer " + TestJwt.token("CUSTOMER", 1L)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid size"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ADMIN, 403", "OWNER, 403", "EMPLOYEE, 403", "ANONYMOUS, 401", "INVALID, 401"})
+    void shouldAllowOnlyASignedCustomerForRestaurantListing(String role, int expected) throws Exception {
+        var request = get("/restaurants");
+        if (!"ANONYMOUS".equals(role)) {
+            String token = "INVALID".equals(role) ? TestJwt.wrongKey() : TestJwt.token(role, 1L);
+            request.header("Authorization", "Bearer " + token);
+        }
+
+        mockMvc.perform(request).andExpect(status().is(expected));
+
+        verifyNoInteractions(handler);
     }
 
     private RestaurantRequestDto validRequest() {

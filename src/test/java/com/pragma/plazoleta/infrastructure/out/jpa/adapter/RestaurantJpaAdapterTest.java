@@ -1,7 +1,9 @@
 package com.pragma.plazoleta.infrastructure.out.jpa.adapter;
 
 import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
 import com.pragma.plazoleta.domain.model.Restaurant;
+import com.pragma.plazoleta.domain.model.RestaurantSummary;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IRestaurantEntityMapper;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
@@ -15,13 +17,18 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.sql.SQLException;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,6 +48,41 @@ class RestaurantJpaAdapterTest {
     private final Restaurant restaurant = new Restaurant("Restaurant 24", NIT, "Main Street",
             "+573000000000", "https://example.com/logo.png", 42L);
     private final RestaurantEntity entity = new RestaurantEntity();
+
+    @Test
+    void shouldUseOrderedDatabasePageAndPreserveMetadata() {
+        PageRequest expected = PageRequest.of(1, 2, Sort.by("name", "id").ascending());
+        List<RestaurantSummary> summaries = List.of(
+                new RestaurantSummary(7L, "Bambu", "https://example.com/bambu.png"),
+                new RestaurantSummary(8L, "Bambu", "https://example.com/bambu-2.png"));
+        when(repository.findAllProjectedBy(expected)).thenReturn(new PageImpl<>(summaries, expected, 7));
+
+        assertEquals(new PaginatedResult<>(summaries, 1, 2, 7, 4), adapter.listRestaurants(1, 2));
+
+        verify(repository).findAllProjectedBy(expected);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void shouldReturnEmptyWithCorrectMetadataIfLargeOffsetIsOutsideCatalog() {
+        when(repository.count()).thenReturn(3L);
+
+        assertEquals(new PaginatedResult<>(List.of(), Integer.MAX_VALUE, 100, 3, 1),
+                adapter.listRestaurants(Integer.MAX_VALUE, 100));
+
+        verify(repository).count();
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void shouldPassLargeInRangeOffsetToMySqlWithoutTruncating() {
+        var summary = new RestaurantSummary(2L, "Bambu", "https://example.com/bambu.png");
+        when(repository.count()).thenReturn(3_000_000_001L);
+        when(repository.findProjectedWindow(3_000_000_000L, 2)).thenReturn(List.of(summary));
+
+        assertEquals(new PaginatedResult<>(List.of(summary), 1_500_000_000, 2, 3_000_000_001L, 1_500_000_001),
+                adapter.listRestaurants(1_500_000_000, 2));
+    }
 
     @Test
     void shouldMapAndFlushRestaurant() {
