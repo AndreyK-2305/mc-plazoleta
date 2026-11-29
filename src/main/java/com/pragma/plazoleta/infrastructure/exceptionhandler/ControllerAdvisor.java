@@ -79,6 +79,11 @@ public class ControllerAdvisor {
         );
     }
 
+    @ExceptionHandler(RestaurantOwnershipException.class)
+    public ResponseEntity<Map<String, String>> handleRestaurantOwnership(RestaurantOwnershipException exception) {
+        return errorResponse(HttpStatus.FORBIDDEN, exception.getMessage());
+    }
+
     @ExceptionHandler(DishNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleDishNotFound(DishNotFoundException exception) {
         return errorResponse(HttpStatus.NOT_FOUND, exception.getMessage());

@@ -9,7 +9,14 @@ import com.pragma.plazoleta.domain.exception.OwnerNotFoundException;
 import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
 import com.pragma.plazoleta.infrastructure.exception.UserServiceResponseException;
 import com.pragma.plazoleta.infrastructure.exception.UserServiceUnavailableException;
+import com.pragma.plazoleta.infrastructure.configuration.JwtConfiguration;
+import com.pragma.plazoleta.infrastructure.configuration.SecurityConfiguration;
+import com.pragma.plazoleta.support.TestJwt;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ContextConfiguration;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -34,6 +41,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(RestaurantRestController.class)
+@Import({SecurityConfiguration.class, JwtConfiguration.class})
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@ContextConfiguration(initializers = TestJwt.Initializer.class)
 class RestaurantRestControllerTest {
 
     @Autowired
@@ -118,7 +128,7 @@ class RestaurantRestControllerTest {
     }
 
     private ResultActions submit(RestaurantRequestDto request) throws Exception {
-        return mockMvc.perform(post("/restaurants")
+        return mockMvc.perform(post("/restaurants").header("Authorization", "Bearer " + TestJwt.token("ADMIN", 99L))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
     }

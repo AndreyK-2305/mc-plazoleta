@@ -21,6 +21,7 @@ spring:
       client:
         config:
           users-service:
+            loggerLevel: none
             connectTimeout: 3000
             readTimeout: 5000
             followRedirects: false
@@ -29,6 +30,10 @@ spring:
 services:
   users:
     url: ${USERS_SERVICE_URL:http://localhost:8084}
+
+security:
+  jwt:
+    public-key: ${JWT_PUBLIC_KEY:file:./.keys/public.pem}
 
 appDescription: "Pragma Powerup - Food Court Microservice"
 appVersion: "1.0.0"

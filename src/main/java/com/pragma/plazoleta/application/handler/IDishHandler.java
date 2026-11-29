@@ -5,7 +5,14 @@ import com.pragma.plazoleta.application.dto.request.DishUpdateRequestDto;
 
 public interface IDishHandler {
 
-    void createDish(DishRequestDto dishRequestDto);
+    void createDish(
+            DishRequestDto dishRequestDto,
+            Long ownerId
+    );
 
-    void updateDish(Long id, DishUpdateRequestDto request);
+    void updateDish(
+            Long id,
+            DishUpdateRequestDto request,
+            Long ownerId
+    );
 }

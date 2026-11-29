@@ -7,7 +7,14 @@ import com.pragma.plazoleta.domain.exception.DomainException;
 import com.pragma.plazoleta.domain.exception.InvalidDishPriceException;
 import com.pragma.plazoleta.domain.exception.InvalidDishUpdateException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
+import com.pragma.plazoleta.infrastructure.configuration.JwtConfiguration;
+import com.pragma.plazoleta.infrastructure.configuration.SecurityConfiguration;
+import com.pragma.plazoleta.support.TestJwt;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ContextConfiguration;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -34,6 +41,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(DishRestController.class)
+@Import({SecurityConfiguration.class, JwtConfiguration.class})
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@ContextConfiguration(initializers = TestJwt.Initializer.class)
 class DishRestControllerTest {
 
     @Autowired
@@ -50,12 +60,12 @@ class DishRestControllerTest {
 
         verify(handler).createDish(argThat(request ->
                 request.getPrice().equals(15000) && request.getRestaurantId().equals(31L)
-                        && request.getCategoryId().equals(42L)));
+                        && request.getCategoryId().equals(42L)), eq(11L));
     }
 
     @Test
     void shouldReportFieldValidationWithoutCallingHandler() throws Exception {
-        mockMvc.perform(post("/dishes").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mockMvc.perform(post("/dishes").header("Authorization", "Bearer " + TestJwt.token("OWNER", 11L)).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Request validation failed"))
                 .andExpect(jsonPath("$.errors.name").value("Dish name is required"))
@@ -81,7 +91,7 @@ class DishRestControllerTest {
     @ParameterizedTest
     @MethodSource("domainFailures")
     void shouldMapDomainFailuresToEnglishResponses(DomainException failure, int code, String message) throws Exception {
-        doThrow(failure).when(handler).createDish(any());
+        doThrow(failure).when(handler).createDish(any(), eq(11L));
 
         submit("15000")
                 .andExpect(status().is(code))
@@ -90,7 +100,7 @@ class DishRestControllerTest {
                 .andExpect(jsonPath("$.cause").doesNotExist())
                 .andExpect(jsonPath("$.exception").doesNotExist());
 
-        verify(handler).createDish(any());
+        verify(handler).createDish(any(), eq(11L));
     }
 
     @Test
@@ -100,7 +110,7 @@ class DishRestControllerTest {
                 .andExpect(content().string(""));
 
         verify(handler).updateDish(eq(7L), argThat(request ->
-                request.getPrice() == null && "New description".equals(request.getDescription())));
+                request.getPrice() == null && "New description".equals(request.getDescription())), eq(11L));
     }
 
     @Test
@@ -125,14 +135,14 @@ class DishRestControllerTest {
     @ParameterizedTest
     @MethodSource("updateFailures")
     void shouldMapUpdateDomainFailures(DomainException failure, int code, String message) throws Exception {
-        doThrow(failure).when(handler).updateDish(eq(7L), any());
+        doThrow(failure).when(handler).updateDish(eq(7L), any(), eq(11L));
 
         patchDish("{\"price\":20000}")
                 .andExpect(status().is(code))
                 .andExpect(jsonPath("$.message").value(message))
                 .andExpect(jsonPath("$.trace").doesNotExist());
 
-        verify(handler).updateDish(eq(7L), any());
+        verify(handler).updateDish(eq(7L), any(), eq(11L));
     }
 
     static Stream<Arguments> updateFailures() {
@@ -144,7 +154,7 @@ class DishRestControllerTest {
     }
 
     private ResultActions patchDish(String json) throws Exception {
-        return mockMvc.perform(patch("/dishes/{id}", 7L).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(patch("/dishes/{id}", 7L).header("Authorization", "Bearer " + TestJwt.token("OWNER", 11L)).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     static Stream<Arguments> domainFailures() {
@@ -156,7 +166,7 @@ class DishRestControllerTest {
     }
 
     private ResultActions submit(String priceJson) throws Exception {
-        return mockMvc.perform(post("/dishes").contentType(MediaType.APPLICATION_JSON).content("""
+        return mockMvc.perform(post("/dishes").header("Authorization", "Bearer " + TestJwt.token("OWNER", 11L)).contentType(MediaType.APPLICATION_JSON).content("""
                 {
                     "name": "Hamburger",
                     "price": %s,

@@ -45,9 +45,9 @@ class DishHandlerTest {
     void shouldDelegatePartialUpdateWithoutUsingCreationMapper() throws Exception {
         DishUpdateRequestDto update = new ObjectMapper().readValue("{\"price\":20000}", DishUpdateRequestDto.class);
 
-        handler.updateDish(7L, update);
+        handler.updateDish(7L, update, 11L);
 
-        verify(servicePort).updateDish(7L, 20000, null);
+        verify(servicePort).updateDish(7L, 20000, null, 11L);
         verifyNoMoreInteractions(servicePort);
         verifyNoInteractions(mapper);
     }
@@ -57,11 +57,11 @@ class DishHandlerTest {
         DishUpdateRequestDto update = new ObjectMapper().readValue(
                 "{\"description\":\"New description\"}", DishUpdateRequestDto.class);
         DishNotFoundException failure = new DishNotFoundException();
-        doThrow(failure).when(servicePort).updateDish(7L, null, "New description");
+        doThrow(failure).when(servicePort).updateDish(7L, null, "New description", 11L);
 
-        assertSame(failure, assertThrows(DishNotFoundException.class, () -> handler.updateDish(7L, update)));
+        assertSame(failure, assertThrows(DishNotFoundException.class, () -> handler.updateDish(7L, update, 11L)));
 
-        verify(servicePort).updateDish(7L, null, "New description");
+        verify(servicePort).updateDish(7L, null, "New description", 11L);
         verifyNoMoreInteractions(servicePort);
         verifyNoInteractions(mapper);
     }
@@ -70,11 +70,11 @@ class DishHandlerTest {
     void shouldMapRequestAndDelegateToDomain() {
         when(mapper.toDish(request)).thenReturn(dish);
 
-        handler.createDish(request);
+        handler.createDish(request, 11L);
 
         InOrder interactions = inOrder(mapper, servicePort);
         interactions.verify(mapper).toDish(request);
-        interactions.verify(servicePort).createDish(dish);
+        interactions.verify(servicePort).createDish(dish, 11L);
         verifyNoMoreInteractions(mapper, servicePort);
     }
 
@@ -82,12 +82,12 @@ class DishHandlerTest {
     void shouldPropagateDomainFailureWithoutFurtherOperations() {
         CategoryNotFoundException failure = new CategoryNotFoundException();
         when(mapper.toDish(request)).thenReturn(dish);
-        doThrow(failure).when(servicePort).createDish(dish);
+        doThrow(failure).when(servicePort).createDish(dish, 11L);
 
-        assertSame(failure, assertThrows(CategoryNotFoundException.class, () -> handler.createDish(request)));
+        assertSame(failure, assertThrows(CategoryNotFoundException.class, () -> handler.createDish(request, 11L)));
 
         verify(mapper).toDish(request);
-        verify(servicePort).createDish(dish);
+        verify(servicePort).createDish(dish, 11L);
         verifyNoMoreInteractions(mapper, servicePort);
     }
 
@@ -96,7 +96,7 @@ class DishHandlerTest {
         IllegalStateException failure = new IllegalStateException("Mapping failed");
         when(mapper.toDish(request)).thenThrow(failure);
 
-        assertSame(failure, assertThrows(IllegalStateException.class, () -> handler.createDish(request)));
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> handler.createDish(request, 11L)));
 
         verify(mapper).toDish(request);
         verifyNoMoreInteractions(mapper);
