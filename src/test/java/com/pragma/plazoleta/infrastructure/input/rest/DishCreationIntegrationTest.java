@@ -56,7 +56,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
         "services.users.url=http://127.0.0.1:1"
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)

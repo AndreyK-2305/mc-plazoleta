@@ -16,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
@@ -58,9 +59,9 @@ public class DishJpaAdapter implements IDishPersistencePort {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<Dish> findAllByIds(Collection<Long> dishIds) {
-        return dishRepository.findAllById(dishIds).stream().map(dishEntityMapper::toDish).toList();
+        return dishRepository.findAllForUpdateByIdIn(dishIds).stream().map(dishEntityMapper::toDish).toList();
     }
 
     @Override

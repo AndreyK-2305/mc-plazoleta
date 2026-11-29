@@ -82,13 +82,13 @@ class DishJpaAdapterTest {
         Dish inactiveDish = new Dish("Inactive dish", 15000, "Description", "https://example.com/inactive.png", 31L, 42L);
         inactiveDish.setId(8L);
         inactiveDish.setActive(false);
-        when(dishRepository.findAllById(dishIds)).thenReturn(List.of(entity, inactiveEntity));
+        when(dishRepository.findAllForUpdateByIdIn(dishIds)).thenReturn(List.of(entity, inactiveEntity));
         when(mapper.toDish(entity)).thenReturn(dish);
         when(mapper.toDish(inactiveEntity)).thenReturn(inactiveDish);
 
         assertEquals(List.of(dish, inactiveDish), adapter.findAllByIds(dishIds));
 
-        verify(dishRepository).findAllById(dishIds);
+        verify(dishRepository).findAllForUpdateByIdIn(dishIds);
         verifyNoMoreInteractions(dishRepository);
     }
 

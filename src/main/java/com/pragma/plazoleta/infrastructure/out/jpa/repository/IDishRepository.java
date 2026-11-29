@@ -11,6 +11,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,10 @@ public interface IDishRepository
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<DishEntity> findForUpdateById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM DishEntity d WHERE d.id IN :ids ORDER BY d.id ASC")
+    List<DishEntity> findAllForUpdateByIdIn(@Param("ids") Collection<Long> ids);
 
     @Query("""
         SELECT new com.pragma.plazoleta.domain.model.DishSummary(
