@@ -4,6 +4,7 @@ import com.pragma.plazoleta.domain.exception.ActiveOrderAlreadyExistsException;
 import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderItem;
 import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.DishEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.OrderEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.OrderItemEntity;
@@ -12,6 +13,7 @@ import com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IOrderEntityMapper;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IDishRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IOrderRepository;
+import com.pragma.plazoleta.infrastructure.out.jpa.repository.IOrderRepository.OrderItemRow;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
 import jakarta.persistence.EntityManager;
 import org.hibernate.exception.ConstraintViolationException;
@@ -26,6 +28,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.sql.SQLException;
@@ -40,7 +45,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -149,6 +157,94 @@ class OrderJpaAdapterTest {
         when(dishes.getReferenceById(SECOND_DISH_ID)).thenReturn(secondDish);
         return Order.create(CUSTOMER_ID, RESTAURANT_ID, CREATED_AT,
                 List.of(new OrderItem(FIRST_DISH_ID, 2), new OrderItem(SECOND_DISH_ID, 5)));
+    }
+
+    @Test
+    void shouldRestoreCompleteOrdersPreservingTheOriginalPageOrder() {
+        PageRequest request = PageRequest.of(1, 2, Sort.by("createdAt", "id").ascending());
+        when(orders.findByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY, request))
+                .thenReturn(new PageImpl<>(List.of(header(31L, null), header(30L, 42L)), request, 5));
+        List<OrderItemRow> rows = List.of(item(30L, 8L, 9), item(31L, 7L, 2), item(31L, 8L, 3));
+        when(orders.findItemsByOrderIds(List.of(31L, 30L))).thenReturn(rows);
+
+        PaginatedResult<Order> page = adapter.listOrders(RESTAURANT_ID, OrderStatus.READY, 1, 2);
+
+        assertEquals(List.of(31L, 30L), page.content().stream().map(Order::getId).toList());
+        Order first = page.content().getFirst();
+        assertEquals(CUSTOMER_ID, first.getCustomerId());
+        assertEquals(RESTAURANT_ID, first.getRestaurantId());
+        assertNull(first.getEmployeeId());
+        assertEquals(CREATED_AT, first.getCreatedAt());
+        assertEquals(OrderStatus.READY, first.getStatus());
+        assertEquals(List.of(new OrderItem(7L, 2), new OrderItem(8L, 3)), first.getItems());
+        assertEquals(42L, page.content().getLast().getEmployeeId());
+        assertEquals(List.of(new OrderItem(8L, 9)), page.content().getLast().getItems());
+        assertEquals(1, page.page());
+        assertEquals(2, page.size());
+        assertEquals(5L, page.totalElements());
+        assertEquals(3, page.totalPages());
+        verify(orders).findByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY, request);
+        verify(orders).findItemsByOrderIds(List.of(31L, 30L));
+        verifyNoMoreInteractions(orders);
+        verifyNoInteractions(restaurants, dishes, entityManager);
+    }
+
+    @Test
+    void shouldUseJpaAtTheMaximumIntOffsetAndSkipLoadingItemsForAnEmptyPage() {
+        PageRequest request = PageRequest.of(Integer.MAX_VALUE, 1, Sort.by("createdAt", "id").ascending());
+        when(orders.findByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY, request))
+                .thenReturn(new PageImpl<>(List.of(), request, 2));
+
+        assertEquals(new PaginatedResult<>(List.of(), Integer.MAX_VALUE, 1, 2, 2),
+                adapter.listOrders(RESTAURANT_ID, OrderStatus.READY, Integer.MAX_VALUE, 1));
+
+        verify(orders).findByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY, request);
+        verifyNoMoreInteractions(orders);
+    }
+
+    @Test
+    void shouldOnlyCountMatchingOrdersWhenALargeOffsetIsOutsideThePageRange() {
+        when(orders.countByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY)).thenReturn(3L);
+
+        assertEquals(new PaginatedResult<>(List.of(), Integer.MAX_VALUE, 2, 3, 2),
+                adapter.listOrders(RESTAURANT_ID, OrderStatus.READY, Integer.MAX_VALUE, 2));
+
+        verify(orders).countByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY);
+        verifyNoMoreInteractions(orders);
+    }
+
+    @Test
+    void shouldUseTheNativeFilteredWindowWhenALargeOffsetHasResults() {
+        when(orders.countByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY)).thenReturn(3_000_000_001L);
+        when(orders.findOrderWindow(RESTAURANT_ID, "READY", 3_000_000_000L, 2)).thenReturn(List.of(header(31L, null)));
+        List<OrderItemRow> rows = List.of(item(31L, 7L, 2));
+        when(orders.findItemsByOrderIds(List.of(31L))).thenReturn(rows);
+
+        var page = adapter.listOrders(RESTAURANT_ID, OrderStatus.READY, 1_500_000_000, 2);
+
+        assertEquals(31L, page.content().getFirst().getId());
+        assertEquals(List.of(new OrderItem(7L, 2)), page.content().getFirst().getItems());
+        assertEquals(3_000_000_001L, page.totalElements());
+        assertEquals(1_500_000_001, page.totalPages());
+        var calls = inOrder(orders);
+        calls.verify(orders).countByRestaurantIdAndStatus(RESTAURANT_ID, OrderStatus.READY);
+        calls.verify(orders).findOrderWindow(RESTAURANT_ID, "READY", 3_000_000_000L, 2);
+        calls.verify(orders).findItemsByOrderIds(List.of(31L));
+        calls.verifyNoMoreInteractions();
+    }
+
+    private OrderEntity header(Long id, Long employeeId) {
+        var header = new OrderEntity(CUSTOMER_ID, restaurant, employeeId, CREATED_AT, OrderStatus.READY);
+        ReflectionTestUtils.setField(header, "id", id);
+        return header;
+    }
+
+    private static OrderItemRow item(long orderId, long dishId, int quantity) {
+        OrderItemRow row = mock(OrderItemRow.class);
+        when(row.getOrderId()).thenReturn(orderId);
+        when(row.getDishId()).thenReturn(dishId);
+        when(row.getQuantity()).thenReturn(quantity);
+        return row;
     }
 
     private static DataIntegrityViolationException integrityError(int errorCode, String constraint) {

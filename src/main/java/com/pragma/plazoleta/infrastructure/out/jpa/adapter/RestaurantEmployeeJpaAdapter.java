@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
+
 @RequiredArgsConstructor
 public class RestaurantEmployeeJpaAdapter implements IRestaurantEmployeePersistencePort {
 
@@ -24,5 +26,10 @@ public class RestaurantEmployeeJpaAdapter implements IRestaurantEmployeePersiste
         if (association.restaurantId() != restaurantId) {
             throw new EmployeeAssociationConflictException();
         }
+    }
+
+    @Override
+    public Optional<Long> findRestaurantIdByEmployeeId(Long employeeId) {
+        return repository.findRestaurantIdByEmployeeId(employeeId);
     }
 }

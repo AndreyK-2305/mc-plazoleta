@@ -1,6 +1,8 @@
 package com.pragma.plazoleta.domain.spi;
 
 import com.pragma.plazoleta.domain.model.Order;
+import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
 
 public interface IOrderPersistencePort {
 
@@ -8,4 +10,6 @@ public interface IOrderPersistencePort {
     boolean existsActiveOrderByCustomerId(Long customerId);
 
     Long saveOrder(Order order);
+
+    PaginatedResult<Order> listOrders(Long restaurantId, OrderStatus status, int page, int size);
 }

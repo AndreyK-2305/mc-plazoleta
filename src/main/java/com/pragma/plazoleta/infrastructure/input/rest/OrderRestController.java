@@ -1,8 +1,12 @@
 package com.pragma.plazoleta.infrastructure.input.rest;
 
 import com.pragma.plazoleta.application.dto.request.OrderRequestDto;
+import com.pragma.plazoleta.application.dto.response.OrderDetailResponseDto;
 import com.pragma.plazoleta.application.dto.response.OrderResponseDto;
+import com.pragma.plazoleta.application.dto.response.PaginatedResponseDto;
 import com.pragma.plazoleta.application.handler.IOrderHandler;
+import com.pragma.plazoleta.domain.exception.InvalidOrderListingException;
+import com.pragma.plazoleta.domain.model.OrderStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -20,8 +24,10 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -62,6 +68,44 @@ public class OrderRestController {
         Long customerId = Long.valueOf(jwt.getSubject());
         OrderResponseDto response = handler.createOrder(request, customerId);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping(path = "/orders", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "List orders for an employee's restaurant",
+            description = "Requires EMPLOYEE. The restaurant is determined from the authenticated employee's association. "
+                    + "Orders are filtered by status and sorted by creation time and ID ascending.")
+    @ApiResponse(responseCode = "200", description = "Order page, including empty pages", useReturnTypeSchema = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, examples = @ExampleObject(value = """
+                    {
+                      "content": [{
+                        "id": 12, "customerId": 61, "restaurantId": 4, "employeeId": null,
+                        "createdAt": "2026-11-29T12:30:00.123456Z", "status": "PENDING",
+                        "items": [{"dishId": 5, "quantity": 2}, {"dishId": 8, "quantity": 1}]
+                      }],
+                      "page": 0, "size": 10, "totalElements": 1, "totalPages": 1
+                    }
+                    """)))
+    @ApiResponse(responseCode = "400", description = "Missing or invalid status, or invalid pagination")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")
+    @ApiResponse(responseCode = "403", description = "EMPLOYEE role and a restaurant association are required")
+    public PaginatedResponseDto<OrderDetailResponseDto> listOrders(
+            @Parameter(description = "Exact order status", schema = @Schema(implementation = OrderStatus.class))
+            @RequestParam(name = "status") String status,
+            @Parameter(description = "Zero-based page number", schema = @Schema(type = "integer", format = "int32",
+                    minimum = "0", maximum = "2147483647", defaultValue = "0"))
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @Parameter(description = "Orders per page", schema = @Schema(type = "integer", format = "int32",
+                    minimum = "1", maximum = "100", defaultValue = "10"))
+            @RequestParam(name = "size", defaultValue = "10") int size,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt
+    ) {
+        OrderStatus orderStatus;
+        try {
+            orderStatus = OrderStatus.valueOf(status);
+        } catch (IllegalArgumentException exception) {
+            throw new InvalidOrderListingException("Invalid order status");
+        }
+        return handler.listOrders(Long.valueOf(jwt.getSubject()), orderStatus, page, size);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

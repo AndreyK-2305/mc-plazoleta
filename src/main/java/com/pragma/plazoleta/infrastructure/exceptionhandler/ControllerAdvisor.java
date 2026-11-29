@@ -109,7 +109,7 @@ public class ControllerAdvisor {
         return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
-    @ExceptionHandler({InvalidOrderException.class, DishRestaurantMismatchException.class})
+    @ExceptionHandler({InvalidOrderException.class, DishRestaurantMismatchException.class, InvalidOrderListingException.class})
     public ResponseEntity<Map<String, String>> handleInvalidOrder(DomainException exception) {
         return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
@@ -117,5 +117,10 @@ public class ControllerAdvisor {
     @ExceptionHandler({ActiveOrderAlreadyExistsException.class, InactiveDishException.class})
     public ResponseEntity<Map<String, String>> handleOrderConflict(DomainException exception) {
         return errorResponse(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(EmployeeRestaurantNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleMissingEmployeeRestaurant(EmployeeRestaurantNotFoundException exception) {
+        return errorResponse(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 }

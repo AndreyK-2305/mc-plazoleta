@@ -206,7 +206,7 @@ class OrderCreationIntegrationTest {
         JsonNode orderPath = api.at("/paths/~1orders");
         JsonNode operation = orderPath.path("post");
 
-        assertFalse(orderPath.has("get"));
+        assertEquals(Set.of("post", "get"), fieldNames(orderPath));
         assertFalse(api.at("/paths").has("/orders/{id}"));
         assertEquals("Orders", operation.at("/tags/0").asText());
         assertTrue(operation.at("/security/0/bearerAuth").isArray());

@@ -81,6 +81,7 @@ public class SecurityConfiguration {
                         .requestMatchers(
                                 HttpMethod.POST, "/orders"
                         ).hasRole(CUSTOMER_ROLE)
+                        .requestMatchers(HttpMethod.GET, "/orders").hasRole("EMPLOYEE")
                         .anyRequest().denyAll()
                 )
 

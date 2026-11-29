@@ -1,10 +1,15 @@
 package com.pragma.plazoleta.domain.api;
 
+import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderItem;
+import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
 
 import java.util.List;
 
 public interface IOrderServicePort {
 
     Long createOrder(Long customerId, Long restaurantId, List<OrderItem> items);
+
+    PaginatedResult<Order> listOrders(Long employeeId, OrderStatus status, int page, int size);
 }

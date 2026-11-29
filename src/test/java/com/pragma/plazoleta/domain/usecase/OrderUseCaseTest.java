@@ -12,6 +12,7 @@ import com.pragma.plazoleta.domain.model.OrderItem;
 import com.pragma.plazoleta.domain.model.OrderStatus;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
+import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,9 @@ class OrderUseCaseTest {
     @Mock
     private IDishPersistencePort dishPersistencePort;
 
+    @Mock
+    private IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort;
+
     @Captor
     private ArgumentCaptor<Order> savedOrder;
 
@@ -75,7 +79,8 @@ class OrderUseCaseTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(CREATED_AT, ZoneOffset.UTC);
-        useCase = new OrderUseCase(orderPersistencePort, restaurantPersistencePort, dishPersistencePort, clock);
+        useCase = new OrderUseCase(orderPersistencePort, restaurantPersistencePort, dishPersistencePort,
+                restaurantEmployeePersistencePort, clock);
     }
 
     @Test

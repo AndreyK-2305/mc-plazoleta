@@ -1,14 +1,18 @@
 package com.pragma.plazoleta.infrastructure.input.rest;
 
 import com.pragma.plazoleta.application.dto.response.OrderResponseDto;
+import com.pragma.plazoleta.application.dto.response.OrderDetailResponseDto;
+import com.pragma.plazoleta.application.dto.response.PaginatedResponseDto;
 import com.pragma.plazoleta.application.handler.IOrderHandler;
 import com.pragma.plazoleta.domain.exception.ActiveOrderAlreadyExistsException;
 import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.exception.DishRestaurantMismatchException;
 import com.pragma.plazoleta.domain.exception.DomainException;
+import com.pragma.plazoleta.domain.exception.EmployeeRestaurantNotFoundException;
 import com.pragma.plazoleta.domain.exception.InactiveDishException;
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
+import com.pragma.plazoleta.domain.model.OrderStatus;
 import com.pragma.plazoleta.infrastructure.configuration.JwtConfiguration;
 import com.pragma.plazoleta.infrastructure.configuration.SecurityConfiguration;
 import com.pragma.plazoleta.support.TestJwt;
@@ -35,6 +39,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -117,6 +122,71 @@ class OrderRestControllerTest {
         mockMvc.perform(get("/orders/42").header("Authorization", "Bearer " + customerToken()))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(handler);
+    }
+
+    @Test
+    void shouldUseEmployeeSubjectAndPaginationDefaultsIgnoringUnboundIdentifiers() throws Exception {
+        PaginatedResponseDto<OrderDetailResponseDto> page = new PaginatedResponseDto<>(List.of(), 0, 10, 0, 0);
+        when(handler.listOrders(91L, OrderStatus.PENDING, 0, 10)).thenReturn(page);
+
+        mockMvc.perform(get("/orders").param("status", "PENDING").param("employeeId", "92")
+                        .param("restaurantId", "4").param("customerId", "71")
+                        .header("Authorization", "Bearer " + TestJwt.token("EMPLOYEE", 91L)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"content":[],"page":0,"size":10,"totalElements":0,"totalPages":0}
+                        """, JsonCompareMode.STRICT));
+
+        verify(handler).listOrders(91L, OrderStatus.PENDING, 0, 10);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ADMIN,403", "OWNER,403", "CUSTOMER,403", "ABSENT,401", "INVALID,401"})
+    void shouldAllowOnlyEmployeesToGetOrders(String identity, int expectedStatus) throws Exception {
+        var request = get("/orders").param("status", "PENDING");
+        if (!"ABSENT".equals(identity)) {
+            String token = "INVALID".equals(identity) ? TestJwt.wrongKey() : TestJwt.token(identity, 91L);
+            request.header("Authorization", "Bearer " + token);
+        }
+
+        mockMvc.perform(request).andExpect(status().is(expectedStatus));
+        verifyNoInteractions(handler);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "pending", "PENDING ", "READY,PENDING", "1", "UNKNOWN"})
+    void shouldRequireAnExactStatusValue(String statusValue) throws Exception {
+        mockMvc.perform(get("/orders").param("status", statusValue)
+                        .header("Authorization", "Bearer " + TestJwt.token("EMPLOYEE", 91L)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid order status"));
+        verifyNoInteractions(handler);
+    }
+
+    @Test
+    void shouldRejectMissingStatus() throws Exception {
+        mockMvc.perform(get("/orders").header("Authorization", "Bearer " + TestJwt.token("EMPLOYEE", 91L)))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(handler);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"page,foo", "page,2147483648", "size,1.5"})
+    void shouldRejectInvalidNumericQueryTypes(String name, String value) throws Exception {
+        mockMvc.perform(get("/orders").param("status", "PENDING").param(name, value)
+                        .header("Authorization", "Bearer " + TestJwt.token("EMPLOYEE", 91L)))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(handler);
+    }
+
+    @Test
+    void shouldReturnForbiddenForEmployeeWithoutAssociation() throws Exception {
+        when(handler.listOrders(91L, OrderStatus.PENDING, 0, 10)).thenThrow(new EmployeeRestaurantNotFoundException());
+
+        mockMvc.perform(get("/orders").param("status", "PENDING")
+                        .header("Authorization", "Bearer " + TestJwt.token("EMPLOYEE", 91L)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Employee is not associated with a restaurant"));
     }
 
     @ParameterizedTest
