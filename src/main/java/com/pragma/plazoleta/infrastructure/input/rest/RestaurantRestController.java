@@ -16,7 +16,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/restaurants")
 @RequiredArgsConstructor
@@ -29,6 +31,8 @@ public class RestaurantRestController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Restaurant created", content = @Content),
             @ApiResponse(responseCode = "400", description = "Invalid request, restaurant name, or owner role"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
+            @ApiResponse(responseCode = "403", description = "Administrator role required"),
             @ApiResponse(responseCode = "404", description = "Restaurant owner not found"),
             @ApiResponse(responseCode = "409", description = "A restaurant with this NIT already exists"),
             @ApiResponse(responseCode = "502", description = "Invalid response from users service"),

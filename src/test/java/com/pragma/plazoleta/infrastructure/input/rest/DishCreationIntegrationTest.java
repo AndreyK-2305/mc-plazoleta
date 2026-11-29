@@ -10,9 +10,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.pragma.plazoleta.support.TestJwt;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -21,10 +26,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.MySQLContainer;
 
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Date;
+import java.util.stream.Stream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +59,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "services.users.url=http://127.0.0.1:1"
 })
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@ContextConfiguration(initializers = TestJwt.Initializer.class)
 class DishCreationIntegrationTest {
 
     private static final long UNKNOWN_ID = Long.MAX_VALUE;
@@ -357,12 +367,98 @@ class DishCreationIntegrationTest {
                 .andExpect(jsonPath(operation + ".parameters[0].required").value(true))
                 .andExpect(jsonPath(operation + ".responses['204']").exists())
                 .andExpect(jsonPath(operation + ".responses['400']").exists())
+                .andExpect(jsonPath(operation + ".responses['401']").exists())
+                .andExpect(jsonPath(operation + ".responses['403']").exists())
                 .andExpect(jsonPath(operation + ".responses['404']").exists())
+                .andExpect(jsonPath(operation + ".security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath(properties + ".price.type").value("integer"))
                 .andExpect(jsonPath(properties + ".description.type").value("string"))
                 .andExpect(jsonPath(properties + ".description.maxLength").value(1000))
                 .andExpect(jsonPath(properties + ".name").doesNotExist())
                 .andExpect(jsonPath(properties + ".active").doesNotExist());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidTokens")
+    void shouldRejectInvalidJwtBeforePersisting(String scenario, String token) throws Exception {
+        submit("15000", restaurantId, categoryId, token).andExpect(status().isUnauthorized());
+        assertEquals(0L, dishRepository.count());
+    }
+
+    static Stream<Arguments> invalidTokens() {
+        return Stream.of(
+                Arguments.of("tampered signature", TestJwt.tampered()),
+                Arguments.of("untrusted RSA key", TestJwt.wrongKey()),
+                Arguments.of("expired", TestJwt.token(c -> c.expirationTime(Date.from(Instant.now().minusSeconds(120))))),
+                Arguments.of("missing expiration", TestJwt.token(c -> c.expirationTime(null))),
+                Arguments.of("wrong issuer", TestJwt.token(c -> c.issuer("another-service"))),
+                Arguments.of("wrong audience", TestJwt.token(c -> c.audience("another-api"))),
+                Arguments.of("missing role", TestJwt.token(c -> c.claim("role", null))),
+                Arguments.of("invalid role", TestJwt.token(c -> c.claim("role", "MANAGER"))),
+                Arguments.of("malformed role", TestJwt.token(c -> c.claim("role", List.of("OWNER")))),
+                Arguments.of("missing subject", TestJwt.token(c -> c.subject(null))),
+                Arguments.of("non-numeric subject", TestJwt.token(c -> c.subject("owner"))),
+                Arguments.of("negative subject", TestJwt.token(c -> c.subject("-1"))),
+                Arguments.of("zero subject", TestJwt.token(c -> c.subject("0"))),
+                Arguments.of("subject above Long range", TestJwt.token(c -> c.subject("9223372036854775808"))),
+                Arguments.of("malformed token", "not-a-jwt"),
+                Arguments.of("unauthorized RSA algorithm", TestJwt.rs512()),
+                Arguments.of("unauthorized symmetric algorithm", TestJwt.hs256())
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ADMIN, 403", "EMPLOYEE, 403", "CUSTOMER, 403", "ANONYMOUS, 401"})
+    void shouldRequireOwnerRoleOnBothDishEndpoints(String role, int code) throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+        String token = "ANONYMOUS".equals(role) ? null : TestJwt.token(role, 1L);
+
+        submit("15000", restaurantId, categoryId, token).andExpect(status().is(code));
+        mockMvc.perform(bearer(patch("/dishes/{id}", id), token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"price\":20000}"))
+                .andExpect(status().is(code));
+
+        assertEquals(before, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldUseJwtSubjectAndPersistedRestaurantInsteadOfBodyFields() throws Exception {
+        RestaurantEntity other = restaurantRepository.saveAndFlush(new RestaurantEntity(
+                null, "Other Test Restaurant", "000654321", "Main Street", "+573000000000",
+                "https://example.com/logo.png", 2L));
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+        String otherOwner = TestJwt.token("OWNER", 2L);
+
+        // The POST payload claims ownerId 1, while the bearer identifies owner 2.
+        submit("15000", restaurantId, categoryId, otherOwner)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("You do not own this restaurant"));
+        mockMvc.perform(bearer(patch("/dishes/{id}", id), otherOwner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"price":20000,"ownerId":1,"restaurantId":%d}
+                                """.formatted(other.getId())))
+                .andExpect(status().isForbidden());
+
+        assertEquals(before, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+        submit("15000", other.getId(), categoryId, otherOwner).andExpect(status().isCreated());
+        assertEquals(2L, dishRepository.count());
+    }
+
+    @Test
+    void shouldDenyEndpointsWithoutAnExplicitPermission() throws Exception {
+        mockMvc.perform(bearer(get("/dishes"), TestJwt.token("OWNER", 1L)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/dishes")).andExpect(status().isUnauthorized());
+    }
+
+    private static MockHttpServletRequestBuilder bearer(MockHttpServletRequestBuilder request, String token) {
+        return token == null ? request : request.header("Authorization", "Bearer " + token);
     }
 
     private long persistInactiveDish() {
@@ -379,7 +475,7 @@ class DishCreationIntegrationTest {
     }
 
     private ResultActions update(long id, String json) throws Exception {
-        return mockMvc.perform(patch("/dishes/{id}", id).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(patch("/dishes/{id}", id).header("Authorization", "Bearer " + TestJwt.token("OWNER", 1L)).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private List<Map<String, Object>> categoryRows() {
@@ -401,7 +497,11 @@ class DishCreationIntegrationTest {
     }
 
     private ResultActions submit(String priceJson, long restaurantId, long categoryId) throws Exception {
-        return mockMvc.perform(post("/dishes").contentType(MediaType.APPLICATION_JSON).content("""
+        return submit(priceJson, restaurantId, categoryId, TestJwt.token("OWNER", 1L));
+    }
+
+    private ResultActions submit(String priceJson, long restaurantId, long categoryId, String token) throws Exception {
+        return mockMvc.perform(bearer(post("/dishes"), token).contentType(MediaType.APPLICATION_JSON).content("""
                 {
                     "id": %d,
                     "name": "Hamburger",
@@ -410,6 +510,7 @@ class DishCreationIntegrationTest {
                     "imageUrl": "https://example.com/hamburger.png",
                     "restaurantId": %d,
                     "categoryId": %d,
+                    "ownerId": 1,
                     "active": false
                 }
                 """.formatted(CLIENT_SUPPLIED_ID, priceJson, restaurantId, categoryId)));

@@ -5,6 +5,7 @@ import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.exception.InvalidDishPriceException;
 import com.pragma.plazoleta.domain.exception.InvalidDishUpdateException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
+import com.pragma.plazoleta.domain.exception.RestaurantOwnershipException;
 import com.pragma.plazoleta.domain.model.Dish;
 import com.pragma.plazoleta.domain.spi.ICategoryPersistencePort;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
@@ -66,8 +67,9 @@ class DishUseCaseTest {
         dish.setId(7L);
         dish.setActive(false);
         when(dishPersistencePort.findById(7L)).thenReturn(Optional.of(dish));
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(true);
 
-        dishUseCase.updateDish(7L, price, description);
+        dishUseCase.updateDish(7L, price, description, 11L);
 
         assertEquals(expectedPrice, dish.getPrice());
         assertEquals(expectedDescription, dish.getDescription());
@@ -77,18 +79,19 @@ class DishUseCaseTest {
         assertEquals(1L, dish.getRestaurantId());
         assertEquals(2L, dish.getCategoryId());
         assertFalse(dish.isActive());
-        InOrder operations = inOrder(dishPersistencePort);
+        InOrder operations = inOrder(dishPersistencePort, restaurantPersistencePort);
         operations.verify(dishPersistencePort).findById(7L);
+        operations.verify(restaurantPersistencePort).existsByIdAndOwnerId(1L, 11L);
         operations.verify(dishPersistencePort).updateDish(dish);
-        verifyNoMoreInteractions(dishPersistencePort);
-        verifyNoInteractions(restaurantPersistencePort, categoryPersistencePort);
+        verifyNoMoreInteractions(dishPersistencePort, restaurantPersistencePort);
+        verifyNoInteractions(categoryPersistencePort);
     }
 
     @Test
     void shouldRejectUpdateOfMissingDish() {
         when(dishPersistencePort.findById(7L)).thenReturn(Optional.empty());
 
-        assertThrows(DishNotFoundException.class, () -> dishUseCase.updateDish(7L, 20000, null));
+        assertThrows(DishNotFoundException.class, () -> dishUseCase.updateDish(7L, 20000, null, 11L));
 
         verify(dishPersistencePort).findById(7L);
         verifyNoMoreInteractions(dishPersistencePort);
@@ -98,7 +101,7 @@ class DishUseCaseTest {
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
     void shouldRejectNonPositivePriceBeforeLookingUpDish(int price) {
-        assertThrows(InvalidDishPriceException.class, () -> dishUseCase.updateDish(7L, price, "New description"));
+        assertThrows(InvalidDishPriceException.class, () -> dishUseCase.updateDish(7L, price, "New description", 11L));
 
         verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
     }
@@ -106,23 +109,45 @@ class DishUseCaseTest {
     @ParameterizedTest
     @ValueSource(strings = {"", " \t\n", "\u2003"})
     void shouldRejectBlankDescriptionBeforeLookingUpDish(String description) {
-        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, 20000, description));
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, 20000, description, 11L));
 
         verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
     }
 
     @Test
     void shouldRejectLongDescriptionBeforeLookingUpDish() {
-        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, "a".repeat(1001)));
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, "a".repeat(1001), 11L));
 
         verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
     }
 
     @Test
     void shouldRejectUpdateWithoutFieldsBeforeLookingUpDish() {
-        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, null));
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, null, 11L));
 
         verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @Test
+    void shouldRejectCreationForAnotherOwnerBeforeCheckingCategory() {
+        when(restaurantPersistencePort.existsById(1L)).thenReturn(true);
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(false);
+
+        assertThrows(RestaurantOwnershipException.class, () -> dishUseCase.createDish(dish, 11L));
+        verifyNoInteractions(categoryPersistencePort, dishPersistencePort);
+    }
+
+    @Test
+    void shouldRejectUpdateForAnotherOwnerBeforeMutatingDish() {
+        when(dishPersistencePort.findById(7L)).thenReturn(Optional.of(dish));
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(false);
+
+        assertThrows(RestaurantOwnershipException.class, () -> dishUseCase.updateDish(7L, 20000, "New", 11L));
+        assertEquals(15000, dish.getPrice());
+        assertEquals("Classic hamburger", dish.getDescription());
+        verify(dishPersistencePort).findById(7L);
+        verifyNoMoreInteractions(dishPersistencePort);
+        verifyNoInteractions(categoryPersistencePort);
     }
 
     @Test
@@ -131,10 +156,11 @@ class DishUseCaseTest {
         when(restaurantPersistencePort.existsById(1L))
                 .thenReturn(true);
 
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(true);
         when(categoryPersistencePort.existsById(2L))
                 .thenReturn(true);
 
-        dishUseCase.createDish(dish);
+        dishUseCase.createDish(dish, 11L);
 
         assertTrue(dish.isActive());
 
@@ -150,7 +176,7 @@ class DishUseCaseTest {
 
         assertThrows(
                 InvalidDishPriceException.class,
-                () -> dishUseCase.createDish(dish)
+                () -> dishUseCase.createDish(dish, 11L)
         );
 
         verifyNoInteractions(
@@ -167,7 +193,7 @@ class DishUseCaseTest {
 
         assertThrows(
                 InvalidDishPriceException.class,
-                () -> dishUseCase.createDish(dish)
+                () -> dishUseCase.createDish(dish, 11L)
         );
 
         verifyNoInteractions(
@@ -184,7 +210,7 @@ class DishUseCaseTest {
 
         assertThrows(
                 InvalidDishPriceException.class,
-                () -> dishUseCase.createDish(dish)
+                () -> dishUseCase.createDish(dish, 11L)
         );
 
         verifyNoInteractions(
@@ -202,7 +228,7 @@ class DishUseCaseTest {
 
         assertThrows(
                 RestaurantNotFoundException.class,
-                () -> dishUseCase.createDish(dish)
+                () -> dishUseCase.createDish(dish, 11L)
         );
 
         verify(restaurantPersistencePort).existsById(1L);
@@ -219,12 +245,13 @@ class DishUseCaseTest {
         when(restaurantPersistencePort.existsById(1L))
                 .thenReturn(true);
 
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(true);
         when(categoryPersistencePort.existsById(2L))
                 .thenReturn(false);
 
         assertThrows(
                 CategoryNotFoundException.class,
-                () -> dishUseCase.createDish(dish)
+                () -> dishUseCase.createDish(dish, 11L)
         );
 
         verify(restaurantPersistencePort).existsById(1L);
@@ -241,10 +268,11 @@ class DishUseCaseTest {
         when(restaurantPersistencePort.existsById(1L))
                 .thenReturn(true);
 
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(true);
         when(categoryPersistencePort.existsById(2L))
                 .thenReturn(true);
 
-        dishUseCase.createDish(dish);
+        dishUseCase.createDish(dish, 11L);
 
         assertTrue(dish.isActive());
 

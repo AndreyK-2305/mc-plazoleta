@@ -12,10 +12,25 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.cloud.openfeign.EnableFeignClients;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import com.pragma.plazoleta.infrastructure.out.feign.client.IUserFeignClient;
+import com.pragma.plazoleta.infrastructure.out.feign.dto.UserRoleResponseDto;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.pragma.plazoleta.support.TestJwt;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -34,13 +49,16 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -52,14 +70,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.cloud.openfeign.client.config.users-service.readTimeout=1000"
 })
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@ContextConfiguration(initializers = TestJwt.Initializer.class)
+@ExtendWith(OutputCaptureExtension.class)
 class RestaurantCreationIntegrationTest {
 
     private static final String NIT = "000900123456";
     private static final ExecutorService USERS_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    private static final AtomicReference<List<String>> AUTHORIZATION = new AtomicReference<>(List.of());
     private static final HttpServer USERS_SERVER = startUsersServer();
 
+    @FeignClient(name = "relay-control", url = "${services.users.url}")
+    public interface RelayControlClient {
+
+        @GetMapping("/users/1/role")
+        UserRoleResponseDto getRole();
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
+    @EnableFeignClients(clients = RelayControlClient.class)
     static class MySqlTestConfiguration {
 
         @Bean
@@ -84,6 +113,15 @@ class RestaurantCreationIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private JwtDecoder jwtDecoder;
+
+    @Autowired
+    private IUserFeignClient usersClient;
+
+    @Autowired
+    private RelayControlClient controlClient;
+
     @DynamicPropertySource
     static void registerUsersEndpoint(DynamicPropertyRegistry registry) {
         registry.add("services.users.url", () -> "http://127.0.0.1:" + USERS_SERVER.getAddress().getPort());
@@ -92,6 +130,7 @@ class RestaurantCreationIntegrationTest {
     @BeforeEach
     void clearRestaurants() {
         repository.deleteAllInBatch();
+        AUTHORIZATION.set(List.of());
     }
 
     @AfterAll
@@ -157,7 +196,9 @@ class RestaurantCreationIntegrationTest {
             "6, 502, Invalid response from users service",
             "7, 502, Invalid response from users service",
             "8, 502, Invalid response from users service",
-            "9, 502, Invalid response from users service"
+            "9, 502, Invalid response from users service",
+            "10, 502, Invalid response from users service",
+            "11, 502, Invalid response from users service"
     })
     void shouldRejectFailedOwnerLookupWithoutPersisting(Long ownerId, int code, String message) throws Exception {
         submit(requestFor(ownerId))
@@ -207,6 +248,9 @@ class RestaurantCreationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/restaurants'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/restaurants'].post.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/restaurants'].post.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['/restaurants'].post.responses['403']").exists())
+                .andExpect(jsonPath("$.paths['/restaurants'].post.security[0].bearerAuth").exists())
                 .andExpect(jsonPath("$.paths['/restaurants'].post.responses['404']").exists())
                 .andExpect(jsonPath("$.paths['/restaurants'].post.responses['409']").exists())
                 .andExpect(jsonPath("$.paths['/restaurants'].post.responses['502']").exists())
@@ -229,8 +273,57 @@ class RestaurantCreationIntegrationTest {
                 "+573000000000", "https://example.com/logo.png", 1L);
     }
 
+    @ParameterizedTest
+    @CsvSource({"OWNER, 403", "EMPLOYEE, 403", "CUSTOMER, 403", "ANONYMOUS, 401"})
+    void shouldRequireAdminBeforeCallingUsersOrPersisting(String role, int code) throws Exception {
+        String token = "ANONYMOUS".equals(role) ? null : TestJwt.token(role, 99L);
+
+        submit(requestFor(1L), token).andExpect(status().is(code));
+
+        assertEquals(0L, repository.count());
+        assertTrue(AUTHORIZATION.get().isEmpty());
+    }
+
+    @Test
+    void shouldRelayExactlyTheValidatedBearerWithoutLoggingIt(CapturedOutput output) throws Exception {
+        String token = TestJwt.token("ADMIN", 99L);
+
+        submit(requestFor(1L), token).andExpect(status().isCreated());
+
+        assertTrue(AUTHORIZATION.get().equals(List.of("Bearer " + token)),
+                "Users must receive one Authorization header with the original bearer token");
+        assertEquals(1L, repository.count());
+        assertTrue(!output.getAll().contains(token), "Bearer token must not appear in logs");
+    }
+
+    @Test
+    void shouldLimitRelayToUsersFeignClient() {
+        String token = TestJwt.token("ADMIN", 99L);
+        var auth = new JwtAuthenticationToken(jwtDecoder.decode(token), List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        try {
+            assertEquals("OWNER", controlClient.getRole().role());
+            assertTrue(AUTHORIZATION.get().isEmpty());
+            assertEquals("OWNER", usersClient.getUserRole(1L).role());
+            assertTrue(AUTHORIZATION.get().equals(List.of("Bearer " + token)));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        assertEquals("OWNER", usersClient.getUserRole(1L).role());
+        assertTrue(AUTHORIZATION.get().isEmpty());
+    }
+
     private ResultActions submit(RestaurantRequestDto request) throws Exception {
-        return mockMvc.perform(post("/restaurants")
+        return submit(request, TestJwt.token("ADMIN", 99L));
+    }
+
+    private ResultActions submit(RestaurantRequestDto request, String token) throws Exception {
+        var builder = post("/restaurants");
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        return mockMvc.perform(builder
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
     }
@@ -249,6 +342,7 @@ class RestaurantCreationIntegrationTest {
 
     private static void respondToRoleLookup(HttpExchange exchange) throws IOException {
         try (exchange) {
+            AUTHORIZATION.set(List.copyOf(exchange.getRequestHeaders().getOrDefault("Authorization", List.of())));
             if (!"GET".equals(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(405, -1);
                 return;
@@ -267,6 +361,8 @@ class RestaurantCreationIntegrationTest {
                     exchange.sendResponseHeaders(302, -1);
                 }
                 case "/users/9/role" -> sendJson(exchange, 200, "{\"role\":\"\"}");
+                case "/users/10/role" -> sendJson(exchange, 401, "{\"message\":\"Unauthorized\"}");
+                case "/users/11/role" -> sendJson(exchange, 403, "{\"message\":\"Forbidden\"}");
                 default -> exchange.sendResponseHeaders(404, -1);
             }
         }

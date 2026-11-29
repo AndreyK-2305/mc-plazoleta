@@ -2,7 +2,7 @@
 
 `mc-plazoleta` is the food court microservice for the Pragma Power-Up backend challenge. The Gradle project and Spring Boot application are named `ms-plazoleta`.
 
-The application exposes restaurant creation and persists restaurants in MySQL after checking the owner's role through the users microservice. Administrator-only authorization is pending. The end-to-end check with both real microservices is planned for phase 2F.
+Plazoleta authenticates requests with RS256 bearer tokens issued by the users service. Administrators create restaurants, and owners create and update dishes in their own restaurants.
 
 ## Technology
 
@@ -46,6 +46,24 @@ docker compose ps
 
 MySQL listens on `127.0.0.1:3307` and uses the `plazoleta_db` database, the `plazoleta_app` user, and a dedicated persistent volume. Wait for the container to report `healthy`.
 
+### Configure the public RSA key
+
+From the Plazoleta project root, copy the public verification key from the users service. The local .keys directory is ignored by Git. The users service keeps the signing key.
+
+```powershell
+New-Item -ItemType Directory -Path .keys -Force | Out-Null
+Copy-Item -LiteralPath '..\ms-usuarios\.keys\public.pem' -Destination '.keys\public.pem'
+```
+
+| Environment variable | Purpose |
+| --- | --- |
+| `JWT_PUBLIC_KEY` | Public key resource. Defaults to `file:./.keys/public.pem`. |
+| `USERS_SERVICE_URL` | Users service base URL. Defaults to `http://localhost:8084`. |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD` | Application password and MySQL initialization password. |
+| `DB_URL`, `DB_USERNAME` | Optional database URL and username overrides. |
+
+The token must use RS256, issuer `mc-users`, audience `food-court`, an expiration, a supported `role`, and a positive `Long` user ID in `sub`. Spring Security applies its default clock-skew tolerance.
+
 ## Run the application
 
 From the same PowerShell session, load the application password resolved by Compose from `.env`, then start Spring Boot.
@@ -55,6 +73,7 @@ $composeConfig = docker compose config --format json | ConvertFrom-Json
 $env:DB_PASSWORD = $composeConfig.services.mysql.environment.MYSQL_PASSWORD
 Remove-Variable composeConfig
 $env:USERS_SERVICE_URL = 'http://localhost:8084'
+$env:JWT_PUBLIC_KEY = 'file:./.keys/public.pem'
 .\gradlew.bat bootRun
 ```
 
@@ -64,6 +83,20 @@ Restaurant creation requires the users service. Set `USERS_SERVICE_URL` to its b
 
 - Swagger UI at [localhost:8085/swagger-ui/index.html](http://localhost:8085/swagger-ui/index.html)
 - OpenAPI JSON at [localhost:8085/v3/api-docs](http://localhost:8085/v3/api-docs)
+
+## Authentication and permissions
+
+Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choose **Authorize**, paste the token in the `bearerAuth` field, then submit your request. Direct HTTP clients use `Authorization: Bearer <token>`.
+
+| Endpoint | ADMIN | OWNER | EMPLOYEE | CUSTOMER | Anonymous |
+| --- | --- | --- | --- | --- | --- |
+| `POST /restaurants` | Allowed | 403 | 403 | 403 | 401 |
+| `POST /dishes` | 403 | Own restaurant | 403 | 403 | 401 |
+| `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
+
+The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
+
+Restaurant creation forwards the original authenticated administrator bearer token to `GET /users/{id}/role` through the dedicated `users-service` Feign client. Feign logging is disabled for this client. A remote 401 or 403 remains a 502 upstream response error.
 
 ## Create a restaurant
 
@@ -84,6 +117,8 @@ Send `POST /restaurants` with `Content-Type: application/json` and a body like t
 | --- | --- |
 | `201 Created` | The restaurant was saved. The response body is empty. |
 | `400 Bad Request` | Invalid request fields, a digits-only restaurant name, or a user without the `OWNER` role. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The authenticated user lacks the required permission. |
 | `404 Not Found` | The users service reported that the owner does not exist. |
 | `409 Conflict` | A restaurant already has this NIT. |
 | `502 Bad Gateway` | The users service returned an unexpected status or an invalid response body. |
@@ -119,12 +154,14 @@ Send `POST /dishes` with `Content-Type: application/json`. Use the IDs of a rest
 }
 ```
 
-The price must be a positive 32-bit JSON integer. Decimal values, exponent notation, and quoted numbers are rejected. The name, description, and image URL are required and limited to 255, 1000, and 2048 characters, respectively. Plazoleta assigns the dish ID and creates every dish as active. Owner-only authorization is pending.
+The price must be a positive 32-bit JSON integer. Decimal values, exponent notation, and quoted numbers are rejected. The name, description, and image URL are required and limited to 255, 1000, and 2048 characters, respectively. Plazoleta assigns the dish ID and creates every dish as active. Plazoleta checks the restaurant against the owner ID in the validated token.
 
 | Status | Meaning |
 | --- | --- |
 | `201 Created` | The dish was saved. The response body is empty. |
 | `400 Bad Request` | The request body, a required field, or the price is invalid. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The authenticated user lacks the required permission. |
 | `404 Not Found` | The restaurant or category does not exist. |
 
 Errors include a `message` field. Bean Validation errors also include field-specific details in `errors`.
@@ -170,12 +207,14 @@ This request updates only the description.
 }
 ```
 
-Include at least one of `price` and `description`. Omitted fields keep their stored values. Explicit `null` is invalid for either field. The price must be a positive 32-bit JSON integer. The description must be a non-blank string of at most 1000 characters. The server ignores other fields in the request. Owner-only authorization is pending.
+Include at least one of `price` and `description`. Omitted fields keep their stored values. Explicit `null` is invalid for either field. The price must be a positive 32-bit JSON integer. The description must be a non-blank string of at most 1000 characters. The server ignores other fields in the request. Plazoleta checks ownership against the restaurant of the stored dish.
 
 | Status | Meaning |
 | --- | --- |
 | `204 No Content` | The dish was updated. The response body is empty. |
 | `400 Bad Request` | The request body or one of the update fields is invalid, or both update fields are absent. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The authenticated user lacks the required permission. |
 | `404 Not Found` | The dish does not exist. |
 
 ## Run tests and view coverage
@@ -185,7 +224,7 @@ Include at least one of `price` and `description`. Omitted fields keep their sto
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation and updates. Both suites run independently of the development MySQL instance and the real users service. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation and updates. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 

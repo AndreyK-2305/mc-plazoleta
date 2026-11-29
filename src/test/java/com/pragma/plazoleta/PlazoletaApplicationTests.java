@@ -1,6 +1,8 @@
 package com.pragma.plazoleta;
 
+import com.pragma.plazoleta.support.TestJwt;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -12,6 +14,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Testcontainers
+@ContextConfiguration(initializers = TestJwt.Initializer.class)
 @SpringBootTest(properties = "spring.datasource.password=")
 class PlazoletaApplicationTests {
 

@@ -18,15 +18,28 @@ public class DishHandler implements IDishHandler {
     private final IDishRequestMapper dishRequestMapper;
 
     @Override
-    public void createDish(DishRequestDto dishRequestDto) {
+    public void createDish(
+            DishRequestDto dishRequestDto,
+            Long ownerId
+    ) {
         dishServicePort.createDish(
-                dishRequestMapper.toDish(dishRequestDto)
+                dishRequestMapper.toDish(dishRequestDto),
+                ownerId
         );
     }
 
     @Override
     @Transactional
-    public void updateDish(Long id, DishUpdateRequestDto request) {
-        dishServicePort.updateDish(id, request.getPrice(), request.getDescription());
+    public void updateDish(
+            Long id,
+            DishUpdateRequestDto request,
+            Long ownerId
+    ) {
+        dishServicePort.updateDish(
+                id,
+                request.getPrice(),
+                request.getDescription(),
+                ownerId
+        );
     }
 }

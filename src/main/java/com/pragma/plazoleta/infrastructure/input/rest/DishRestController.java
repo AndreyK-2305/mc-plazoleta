@@ -19,9 +19,13 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.*;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.util.Map;
 
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/dishes")
 @RequiredArgsConstructor
@@ -44,6 +48,8 @@ public class DishRestController {
                     responseCode = "400",
                     description = "Invalid request or dish price"
             ),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
+            @ApiResponse(responseCode = "403", description = "Restaurant owner role and ownership required"),
             @ApiResponse(
                     responseCode = "404",
                     description = "Restaurant or category not found"
@@ -51,9 +57,12 @@ public class DishRestController {
     })
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> createDish(
-            @Valid @RequestBody DishRequestDto dishRequestDto
+            @Valid @RequestBody DishRequestDto dishRequestDto,
+            @AuthenticationPrincipal Jwt jwt
     ) {
-        dishHandler.createDish(dishRequestDto);
+        Long ownerId = Long.valueOf(jwt.getSubject());
+
+        dishHandler.createDish(dishRequestDto, ownerId);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
@@ -67,14 +76,23 @@ public class DishRestController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Dish updated", content = @Content),
             @ApiResponse(responseCode = "400", description = "Invalid update request"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token"),
+            @ApiResponse(responseCode = "403", description = "Restaurant owner role and ownership required"),
             @ApiResponse(responseCode = "404", description = "Dish not found")
     })
-    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PatchMapping(
+            path = "/{id}",
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
     public ResponseEntity<Void> updateDish(
             @Parameter(description = "ID of the dish to update", example = "1") @PathVariable("id") Long id,
-            @Valid @RequestBody DishUpdateRequestDto request
+            @Valid @RequestBody DishUpdateRequestDto request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
-        dishHandler.updateDish(id, request);
+        Long ownerId = Long.valueOf(jwt.getSubject());
+
+        dishHandler.updateDish(id, request, ownerId);
+
         return ResponseEntity.noContent().build();
     }
 

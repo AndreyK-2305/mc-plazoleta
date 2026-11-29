@@ -71,6 +71,15 @@ class RestaurantJpaAdapterTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldDelegateRestaurantOwnerLookup(boolean matches) {
+        when(repository.existsByIdAndOwnerId(42L, 11L)).thenReturn(matches);
+
+        assertEquals(matches, adapter.existsByIdAndOwnerId(42L, 11L));
+        verify(repository).existsByIdAndOwnerId(42L, 11L);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"uk_restaurants_nit", "restaurants.uk_restaurants_nit"})
     void shouldTranslateDuplicateNit(String constraintName) {
         when(mapper.toEntity(restaurant)).thenReturn(entity);
