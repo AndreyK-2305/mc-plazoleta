@@ -159,7 +159,9 @@ class DishUseCaseTest {
 
     @Test
     void shouldRejectLongDescriptionBeforeLookingUpDish() {
-        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, "a".repeat(1001), 11L));
+        String description = "a".repeat(1001);
+
+        assertThrows(InvalidDishUpdateException.class, () -> dishUseCase.updateDish(7L, null, description, 11L));
 
         verifyNoInteractions(dishPersistencePort, restaurantPersistencePort, categoryPersistencePort);
     }
@@ -319,8 +321,6 @@ class DishUseCaseTest {
 
         assertTrue(dish.isActive());
 
-        verify(dishPersistencePort).saveDish(
-                argThat(savedDish -> savedDish.isActive())
-        );
+        verify(dishPersistencePort).saveDish(argThat(Dish::isActive));
     }
 }

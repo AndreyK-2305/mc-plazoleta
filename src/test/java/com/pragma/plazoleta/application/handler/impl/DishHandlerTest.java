@@ -7,6 +7,7 @@ import com.pragma.plazoleta.application.mapper.IDishRequestMapper;
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.exception.CategoryNotFoundException;
 import com.pragma.plazoleta.domain.exception.DishNotFoundException;
+import com.pragma.plazoleta.application.mapper.IDishSummaryResponseMapper;
 import com.pragma.plazoleta.domain.model.Dish;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +38,9 @@ class DishHandlerTest {
 
     @Mock
     private IDishServicePort servicePort;
+
+    @Mock
+    private IDishSummaryResponseMapper dishSummaryResponseMapper;
 
     @InjectMocks
     private DishHandler handler;

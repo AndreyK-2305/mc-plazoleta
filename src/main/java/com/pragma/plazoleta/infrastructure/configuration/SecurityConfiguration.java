@@ -24,6 +24,8 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 )
 public class SecurityConfiguration {
 
+    private static final String OWNER_ROLE = "OWNER";
+
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -31,6 +33,7 @@ public class SecurityConfiguration {
     ) throws Exception {
 
         http
+                // Protected routes require Authorization: Bearer. Cookies, sessions and HTTP Basic do not authenticate requests.
                 .csrf(AbstractHttpConfigurer::disable)
 
                 .sessionManagement(session ->
@@ -57,20 +60,23 @@ public class SecurityConfiguration {
 
                         .requestMatchers(
                                 HttpMethod.POST, "/restaurants/{restaurantId}/employees"
-                        ).hasRole("OWNER")
+                        ).hasRole(OWNER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.POST, "/dishes"
-                        ).hasRole("OWNER")
+                        ).hasRole(OWNER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.PATCH, "/dishes/*"
-                        ).hasRole("OWNER")
+                        ).hasRole(OWNER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.PATCH, "/dishes/*/status"
-                        ).hasRole("OWNER")
-
+                        ).hasRole(OWNER_ROLE)
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/restaurants/*/dishes"
+                        ).hasRole("CUSTOMER")
                         .anyRequest().denyAll()
                 )
 

@@ -93,12 +93,15 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | --- | --- | --- | --- | --- | --- |
 | `POST /restaurants` | Allowed | 403 | 403 | 403 | 401 |
 | `GET /restaurants` | 403 | 403 | 403 | Allowed | 401 |
+| `GET /restaurants/{restaurantId}/dishes` | 403 | 403 | 403 | Allowed | 401 |
 | `POST /restaurants/{restaurantId}/employees` | 403 | Own restaurant | 403 | 403 | 401 |
 | `POST /dishes` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}/status` | 403 | Own restaurant | 403 | 403 | 401 |
 
 The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
+
+CSRF protection is disabled because protected routes authenticate exclusively with JWTs explicitly supplied in the `Authorization` header. The API has no cookie, session, or HTTP Basic authentication, so a cross-site browser request cannot authenticate with credentials attached automatically by the browser.
 
 Restaurant creation forwards the original authenticated administrator bearer token to `GET /users/{id}/role` through the dedicated `users-service` Feign client. Feign logging is disabled for this client. A remote 401 or 403 remains a 502 upstream response error.
 
@@ -175,6 +178,48 @@ MySQL selects only the ID, name and logo and applies pagination and ascending or
 | `400 Bad Request` | A pagination parameter is invalid. |
 | `401 Unauthorized` | The bearer token is missing or invalid. |
 | `403 Forbidden` | The caller lacks CUSTOMER. |
+
+## List dishes for a restaurant
+
+Send `GET /restaurants/{restaurantId}/dishes` with `Authorization: Bearer <token>` for a CUSTOMER. The results include only active dishes from that restaurant, ordered by ID ascending. Supply `categoryId` to restrict the results to an existing category.
+
+| Parameter | Location | Default | Allowed values |
+| --- | --- | --- | --- |
+| `restaurantId` | Path | Required | ID of an existing restaurant |
+| `categoryId` | Query | All categories | ID of an existing category |
+| `page` | Query | 0 | Zero-based integer from 0 to 2,147,483,647 |
+| `size` | Query | 10 | Integer from 1 to 100 |
+
+For example, `GET /restaurants/1/dishes` returns the first page across all categories. `GET /restaurants/1/dishes?categoryId=2&page=0&size=10` returns the first page for category `2`.
+
+```json
+{
+  "content": [
+    {
+      "id": 7,
+      "name": "Hamburger",
+      "price": 15000,
+      "description": "Classic hamburger",
+      "imageUrl": "https://example.com/hamburger.png",
+      "categoryId": 2
+    }
+  ],
+  "page": 0,
+  "size": 10,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+`totalElements` counts all dishes matching the filters and `totalPages` uses the requested size. A page past the end returns HTTP 200 with `content: []` and the same filtered totals. If no dishes match, both totals are zero.
+
+| Status | Meaning |
+| --- | --- |
+| `200 OK` | Page returned, including empty pages. |
+| `400 Bad Request` | Invalid pagination or a parameter cannot be parsed as an integer. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The caller lacks CUSTOMER. |
+| `404 Not Found` | The restaurant or the supplied category does not exist. |
 
 ## Create a dish
 

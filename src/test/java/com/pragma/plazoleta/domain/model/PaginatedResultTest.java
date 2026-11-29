@@ -16,7 +16,8 @@ class PaginatedResultTest {
         var result = new PaginatedResult<>(original, 0, 10, 1, 1);
         original.add("late addition");
 
-        assertEquals(List.of("first"), result.content());
-        assertThrows(UnsupportedOperationException.class, () -> result.content().clear());
+        List<String> content = result.content();
+        assertEquals(List.of("first"), content);
+        assertThrows(UnsupportedOperationException.class, content::clear);
     }
 }
