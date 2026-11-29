@@ -45,6 +45,49 @@ class DishUseCaseTest {
 
     private Dish dish;
 
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true", "false, false", "true, true"})
+    void shouldSetTheRequestedStatusAfterCheckingOwnership(boolean initial, boolean requested) {
+        dish.setActive(initial);
+        when(dishPersistencePort.findById(7L)).thenReturn(Optional.of(dish));
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(true);
+
+        dishUseCase.updateDishStatus(7L, requested, 11L);
+
+        assertEquals(requested, dish.isActive());
+        InOrder operations = inOrder(dishPersistencePort, restaurantPersistencePort);
+        operations.verify(dishPersistencePort).findById(7L);
+        operations.verify(restaurantPersistencePort).existsByIdAndOwnerId(1L, 11L);
+        operations.verify(dishPersistencePort).updateDishStatus(dish);
+        operations.verifyNoMoreInteractions();
+        verifyNoMoreInteractions(dishPersistencePort, restaurantPersistencePort);
+        verifyNoInteractions(categoryPersistencePort);
+    }
+
+    @Test
+    void shouldRejectStatusChangeForMissingDish() {
+        when(dishPersistencePort.findById(7L)).thenReturn(Optional.empty());
+
+        assertThrows(DishNotFoundException.class, () -> dishUseCase.updateDishStatus(7L, false, 11L));
+
+        verify(dishPersistencePort).findById(7L);
+        verifyNoMoreInteractions(dishPersistencePort);
+        verifyNoInteractions(restaurantPersistencePort, categoryPersistencePort);
+    }
+
+    @Test
+    void shouldRejectForeignOwnerBeforeChangingStatusOrPersisting() {
+        when(dishPersistencePort.findById(7L)).thenReturn(Optional.of(dish));
+        when(restaurantPersistencePort.existsByIdAndOwnerId(1L, 11L)).thenReturn(false);
+
+        assertThrows(RestaurantOwnershipException.class, () -> dishUseCase.updateDishStatus(7L, false, 11L));
+
+        assertTrue(dish.isActive());
+        verify(dishPersistencePort).findById(7L);
+        verifyNoMoreInteractions(dishPersistencePort);
+        verifyNoInteractions(categoryPersistencePort);
+    }
+
     @BeforeEach
     void setUp() {
         dish = new Dish(

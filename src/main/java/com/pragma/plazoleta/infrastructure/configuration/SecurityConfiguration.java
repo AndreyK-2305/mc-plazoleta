@@ -63,6 +63,10 @@ public class SecurityConfiguration {
                                 HttpMethod.PATCH, "/dishes/*"
                         ).hasRole("OWNER")
 
+                        .requestMatchers(
+                                HttpMethod.PATCH, "/dishes/*/status"
+                        ).hasRole("OWNER")
+
                         .anyRequest().denyAll()
                 )
 

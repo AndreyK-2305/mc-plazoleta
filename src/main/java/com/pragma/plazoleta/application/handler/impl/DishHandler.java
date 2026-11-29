@@ -30,6 +30,12 @@ public class DishHandler implements IDishHandler {
 
     @Override
     @Transactional
+    public void updateDishStatus(Long id, boolean active, Long ownerId) {
+        dishServicePort.updateDishStatus(id, active, ownerId);
+    }
+
+    @Override
+    @Transactional
     public void updateDish(
             Long id,
             DishUpdateRequestDto request,

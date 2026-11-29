@@ -95,6 +95,7 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | `POST /restaurants/{restaurantId}/employees` | 403 | Own restaurant | 403 | 403 | 401 |
 | `POST /dishes` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
+| `PATCH /dishes/{id}/status` | 403 | Own restaurant | 403 | 403 | 401 |
 
 The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
 
@@ -260,6 +261,32 @@ If the local association fails after remote creation, the employee remains disab
 2. Sign in to Users as the owner of an existing restaurant and authorize in Plazoleta Swagger with that bearer token. Resolve the installed EMPLOYEE role ID in Users.
 3. Submit the employee request on that restaurant with a new UUID, then repeat the same request with the original UUID. Check that both return 201 with the same employee ID and that the employee can sign in to Users after activation.
 
+## Enable or disable a dish
+
+Send `PATCH /dishes/{id}/status` with an OWNER bearer token and `Content-Type: application/json`. Plazoleta checks ownership using the restaurant of the stored dish and the user ID from the validated token.
+
+Disable a dish with this request body.
+
+```json
+{"active": false}
+```
+
+Enable a dish with this request body.
+
+```json
+{"active": true}
+```
+
+The body must contain only `active` as a JSON boolean. Repeating the same request keeps the requested state and returns 204. Use `PATCH /dishes/{id}` to edit price or description. Both operations lock the same dish row during their transactions and persist their own changed attributes.
+
+| Status | Meaning |
+| --- | --- |
+| `204 No Content` | The requested state is set. The response body is empty. |
+| `400 Bad Request` | The body is invalid, `active` is missing or is not a boolean, or an extra field is supplied. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The caller lacks OWNER or does not own the restaurant. |
+| `404 Not Found` | The dish does not exist. |
+
 ## Run tests and view coverage
 
 ```powershell
@@ -267,7 +294,7 @@ If the local association fails after remote creation, the employee remains disab
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation and updates. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation, partial updates and status changes. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 

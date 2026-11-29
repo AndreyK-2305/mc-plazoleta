@@ -11,6 +11,8 @@ import com.pragma.plazoleta.infrastructure.out.jpa.repository.IDishRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -104,6 +106,41 @@ class DishJpaAdapterTest {
         when(dishRepository.findById(7L)).thenReturn(Optional.empty());
 
         assertThrows(DishNotFoundException.class, () -> adapter.updateDish(dish));
+
+        verify(dishRepository).findById(7L);
+        verifyNoMoreInteractions(dishRepository);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldChangeOnlyActiveOnExistingEntity(boolean active) {
+        dish.setId(7L);
+        dish.setActive(active);
+        DishEntity stored = new DishEntity(7L, "Stored name", 21000, "Stored description",
+                "https://example.com/stored.png", restaurant, category, !active);
+        when(dishRepository.findById(7L)).thenReturn(Optional.of(stored));
+
+        adapter.updateDishStatus(dish);
+
+        assertEquals(active, stored.isActive());
+        assertEquals(7L, stored.getId());
+        assertEquals("Stored name", stored.getName());
+        assertEquals(21000, stored.getPrice());
+        assertEquals("Stored description", stored.getDescription());
+        assertEquals("https://example.com/stored.png", stored.getImageUrl());
+        assertSame(restaurant, stored.getRestaurant());
+        assertSame(category, stored.getCategory());
+        verify(dishRepository).findById(7L);
+        verifyNoMoreInteractions(dishRepository);
+        verifyNoInteractions(mapper, restaurantRepository, categoryRepository);
+    }
+
+    @Test
+    void shouldRejectStatusChangeIfEntityDoesNotExist() {
+        dish.setId(7L);
+        when(dishRepository.findById(7L)).thenReturn(Optional.empty());
+
+        assertThrows(DishNotFoundException.class, () -> adapter.updateDishStatus(dish));
 
         verify(dishRepository).findById(7L);
         verifyNoMoreInteractions(dishRepository);

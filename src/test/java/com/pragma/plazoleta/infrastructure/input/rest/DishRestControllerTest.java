@@ -153,6 +153,47 @@ class DishRestControllerTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldPassExactStatusAndAuthenticatedOwnerToHandler(boolean active) throws Exception {
+        patchStatus("{\"active\":" + active + "}")
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(handler).updateDishStatus(7L, active, 11L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}",
+            "{\"active\":null}",
+            "{\"active\":\"true\"}",
+            "{\"active\":\"false\"}",
+            "{\"active\":0}",
+            "{\"active\":1}",
+            "{\"active\":1.5}",
+            "{\"active\":{}}",
+            "{\"active\":[]}",
+            "{\"active\":true,\"active\":false}",
+            "{\"active\":true,\"ownerId\":11}",
+            "{\"active\":false,\"restaurantId\":31}",
+            "{\"active\":false,\"price\":18000}",
+            "{\"active\":true,\"description\":\"Other\"}",
+            "{\"name\":\"Other\"}",
+            "[]"
+    })
+    void shouldRejectAnythingOtherThanOneBooleanActiveField(String body) throws Exception {
+        patchStatus(body).andExpect(status().isBadRequest());
+
+        verifyNoInteractions(handler);
+    }
+
+    private ResultActions patchStatus(String json) throws Exception {
+        return mockMvc.perform(patch("/dishes/{id}/status", 7L)
+                .header("Authorization", "Bearer " + TestJwt.token("OWNER", 11L))
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
     private ResultActions patchDish(String json) throws Exception {
         return mockMvc.perform(patch("/dishes/{id}", 7L).header("Authorization", "Bearer " + TestJwt.token("OWNER", 11L)).contentType(MediaType.APPLICATION_JSON).content(json));
     }
