@@ -9,6 +9,9 @@ import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantReposit
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -124,5 +127,44 @@ class DishListingJpaAdapterTest {
         assertEquals(10, result.size());
         assertEquals(3, result.totalElements());
         assertEquals(1, result.totalPages());
+    }
+
+    @Test
+    void shouldUseJpaWhenOffsetEqualsIntegerMaxValue() {
+        PageRequest request = PageRequest.of(Integer.MAX_VALUE, 1, Sort.by("id").ascending());
+        when(dishRepository.findActiveDishes(1L, 2L, request))
+                .thenReturn(new PageImpl<>(List.of(), request, 3));
+
+        assertEquals(new PaginatedResult<>(List.of(), Integer.MAX_VALUE, 1, 3, 3),
+                adapter.listDishes(1L, 2L, Integer.MAX_VALUE, 1));
+
+        verify(dishRepository).findActiveDishes(1L, 2L, request);
+        verifyNoMoreInteractions(dishRepository);
+    }
+
+    @Test
+    void shouldSkipNativeWindowWhenLargeOffsetExceedsFilteredTotal() {
+        when(dishRepository.countActiveDishes(1L, 2L)).thenReturn(3L);
+
+        assertEquals(new PaginatedResult<>(List.of(), Integer.MAX_VALUE, 2, 3, 2),
+                adapter.listDishes(1L, 2L, Integer.MAX_VALUE, 2));
+
+        verify(dishRepository).countActiveDishes(1L, 2L);
+        verifyNoMoreInteractions(dishRepository);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = 2L)
+    void shouldUseNativeWindowWithSameFiltersWhenLargeOffsetHasResults(Long categoryId) {
+        when(dishRepository.countActiveDishes(1L, categoryId)).thenReturn(3_000_000_001L);
+        when(dishRepository.findActiveDishWindow(1L, categoryId, 3_000_000_000L, 2)).thenReturn(List.of(dish));
+
+        assertEquals(new PaginatedResult<>(List.of(dish), 1_500_000_000, 2, 3_000_000_001L, 1_500_000_001),
+                adapter.listDishes(1L, categoryId, 1_500_000_000, 2));
+
+        verify(dishRepository).countActiveDishes(1L, categoryId);
+        verify(dishRepository).findActiveDishWindow(1L, categoryId, 3_000_000_000L, 2);
+        verifyNoMoreInteractions(dishRepository);
     }
 }

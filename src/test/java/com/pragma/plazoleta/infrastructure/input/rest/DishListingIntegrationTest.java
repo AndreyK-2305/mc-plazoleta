@@ -1,5 +1,8 @@
 package com.pragma.plazoleta.infrastructure.input.rest;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pragma.plazoleta.domain.model.DishSummary;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.DishEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.ICategoryRepository;
@@ -26,6 +29,15 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import org.testcontainers.containers.MySQLContainer;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -50,6 +62,9 @@ class DishListingIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Autowired
     private IDishRepository dishRepository;
@@ -181,6 +196,31 @@ class DishListingIntegrationTest {
                 .andExpect(jsonPath("$.content").isEmpty())
                 .andExpect(jsonPath("$.totalElements").value(3))
                 .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,3,2", "true,2,1"})
+    void shouldReturnFilteredTotalsForOffsetsBeyondJpaLimit(boolean filterByCategory, int total, int totalPages)
+            throws Exception {
+        Long categoryId = filterByCategory ? foodCategoryId : null;
+        listDishes(restaurantId, categoryId, Integer.MAX_VALUE, 2)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(Integer.MAX_VALUE))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(total))
+                .andExpect(jsonPath("$.totalPages").value(totalPages));
+    }
+
+    @Test
+    void shouldUseFilteredProjectionAndIdOrderInNativeWindow() {
+        assertEquals(List.of(hamburgerId, hotDogId),
+                dishRepository.findActiveDishWindow(restaurantId, foodCategoryId, 0L, 10).stream()
+                        .map(DishSummary::id).toList());
+        assertEquals(List.of(new DishSummary(sodaId, "Soda", 15000, "Test description",
+                        "https://example.com/dish.png", drinksCategoryId)),
+                dishRepository.findActiveDishWindow(restaurantId, null, 2L, 1));
+        assertEquals(List.of(), dishRepository.findActiveDishWindow(restaurantId, foodCategoryId, 3_000_000_000L, 2));
     }
 
     @Test
@@ -321,6 +361,64 @@ class DishListingIntegrationTest {
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(hotDogId))
                 .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void shouldPublishDishListingContractInOpenApi() throws Exception {
+        byte[] body = mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        JsonNode api = objectMapper.readTree(body);
+        JsonNode operation = api.at("/paths/~1restaurants~1{restaurantId}~1dishes/get");
+
+        assertTrue(operation.at("/security/0/bearerAuth").isArray());
+        assertEquals("bearer", api.at("/components/securitySchemes/bearerAuth/scheme").asText());
+        assertTrue(operation.path("description").asText().contains("CUSTOMER"));
+
+        Map<String, JsonNode> parameters = new HashMap<>();
+        operation.path("parameters").forEach(parameter -> parameters.put(parameter.path("name").asText(), parameter));
+        assertEquals(Set.of("restaurantId", "categoryId", "page", "size"), parameters.keySet());
+        JsonNode restaurant = parameters.get("restaurantId");
+        assertEquals("path", restaurant.path("in").asText());
+        assertTrue(restaurant.path("required").asBoolean());
+        assertEquals("int64", restaurant.at("/schema/format").asText());
+        JsonNode category = parameters.get("categoryId");
+        assertEquals("query", category.path("in").asText());
+        assertFalse(category.path("required").asBoolean());
+        assertEquals("int64", category.at("/schema/format").asText());
+
+        assertPaginationParameter(parameters.get("page"), 0, Integer.MAX_VALUE, 0);
+        assertPaginationParameter(parameters.get("size"), 1, 100, 10);
+
+        JsonNode responses = operation.path("responses");
+        for (String statusCode : List.of("200", "400", "401", "403", "404")) {
+            assertTrue(responses.has(statusCode), "Missing documented status " + statusCode);
+        }
+        JsonNode media = responses.at("/200/content/application~1json");
+        assertEquals("Hamburger", media.at("/example/content/0/name").asText());
+        String pageRef = media.at("/schema/$ref").asText();
+        assertTrue(pageRef.startsWith("#/components/schemas/"), () -> "Missing page schema reference in " + media);
+        JsonNode pageProperties = api.at(pageRef.substring(1)).path("properties");
+        assertEquals(Set.of("content", "page", "size", "totalElements", "totalPages"), fieldNames(pageProperties));
+        String dishRef = pageProperties.at("/content/items/$ref").asText();
+        assertTrue(dishRef.startsWith("#/components/schemas/"));
+        JsonNode dishProperties = api.at(dishRef.substring(1)).path("properties");
+        assertEquals(Set.of("id", "name", "price", "description", "imageUrl", "categoryId"), fieldNames(dishProperties));
+    }
+
+    private static void assertPaginationParameter(JsonNode parameter, int minimum, int maximum, int defaultValue) {
+        assertEquals("query", parameter.path("in").asText());
+        assertFalse(parameter.path("required").asBoolean());
+        JsonNode schema = parameter.path("schema");
+        assertEquals("integer", schema.path("type").asText());
+        assertEquals(minimum, schema.path("minimum").asInt(-1));
+        assertEquals(maximum, schema.path("maximum").asInt(-1));
+        assertTrue(schema.path("default").isIntegralNumber());
+        assertEquals(defaultValue, schema.path("default").intValue());
+    }
+
+    private static Set<String> fieldNames(JsonNode properties) {
+        return properties.properties().stream().map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
     private ResultActions listDishes(

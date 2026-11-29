@@ -4,7 +4,6 @@ import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
 import com.pragma.plazoleta.domain.model.DishSummary;
 import com.pragma.plazoleta.domain.model.PaginatedResult;
-import com.pragma.plazoleta.domain.model.RestaurantSummary;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.DishEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.mapper.IDishEntityMapper;
@@ -14,10 +13,12 @@ import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantReposit
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 @RequiredArgsConstructor
@@ -76,11 +77,9 @@ public class DishJpaAdapter implements IDishPersistencePort {
                 Sort.by("id").ascending()
         );
 
-        Page<DishSummary> result = dishRepository.findActiveDishes(
-                restaurantId,
-                categoryId,
-                request
-        );
+        Page<DishSummary> result = request.getOffset() <= Integer.MAX_VALUE
+                ? dishRepository.findActiveDishes(restaurantId, categoryId, request)
+                : findWithLargeOffset(restaurantId, categoryId, request);
 
         return new PaginatedResult<>(
                 result.getContent(),
@@ -89,6 +88,16 @@ public class DishJpaAdapter implements IDishPersistencePort {
                 result.getTotalElements(),
                 result.getTotalPages()
         );
+    }
+
+    private Page<DishSummary> findWithLargeOffset(Long restaurantId, Long categoryId, PageRequest request) {
+        // JPA's setFirstResult takes an int. MySQL accepts the full offset.
+        long total = dishRepository.countActiveDishes(restaurantId, categoryId);
+        long offset = request.getOffset();
+        List<DishSummary> content = offset < total
+                ? dishRepository.findActiveDishWindow(restaurantId, categoryId, offset, request.getPageSize())
+                : List.of();
+        return new PageImpl<>(content, request, total);
     }
 
     @Override

@@ -76,10 +76,46 @@ public class RestaurantRestController {
     }
 
     @GetMapping("/{restaurantId}/dishes")
+    @Operation(summary = "List a restaurant's dishes for customers",
+            description = "Requires CUSTOMER. Lists active dishes ordered by ID ascending. "
+                    + "An optional category filters the results and totals. Empty pages return 200.")
+    @ApiResponse(responseCode = "200", description = "Page of active dishes", useReturnTypeSchema = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(ref = "#/components/schemas/PaginatedResponseDtoDishSummaryResponseDto"),
+                    examples = @ExampleObject(value = """
+                            {
+                              "content": [
+                                {
+                                  "id": 7,
+                                  "name": "Hamburger",
+                                  "price": 15000,
+                                  "description": "Classic hamburger",
+                                  "imageUrl": "https://example.com/hamburger.png",
+                                  "categoryId": 2
+                                }
+                              ],
+                              "page": 0,
+                              "size": 10,
+                              "totalElements": 1,
+                              "totalPages": 1
+                            }
+                            """)))
+    @ApiResponse(responseCode = "400", description = "Invalid pagination or non-numeric parameter")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid bearer token")
+    @ApiResponse(responseCode = "403", description = "Customer role required")
+    @ApiResponse(responseCode = "404", description = "Restaurant or category not found")
     public ResponseEntity<PaginatedResponseDto<DishSummaryResponseDto>> listDishes(
+            @Parameter(description = "ID of an existing restaurant", example = "1",
+                    schema = @Schema(type = "integer", format = "int64"))
             @PathVariable("restaurantId") Long restaurantId,
+            @Parameter(description = "ID of an existing category. Omit to include all categories.", example = "2",
+                    schema = @Schema(type = "integer", format = "int64"))
             @RequestParam(name = "categoryId", required = false) Long categoryId,
+            @Parameter(description = "Zero-based page number", schema = @Schema(type = "integer", format = "int32",
+                    minimum = "0", maximum = "2147483647", defaultValue = "0"))
             @RequestParam(name = "page", defaultValue = "0") int page,
+            @Parameter(description = "Dishes per page", schema = @Schema(type = "integer", format = "int32",
+                    minimum = "1", maximum = "100", defaultValue = "10"))
             @RequestParam(name = "size", defaultValue = "10") int size
     ) {
         return ResponseEntity.ok(
