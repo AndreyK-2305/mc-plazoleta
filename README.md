@@ -92,6 +92,7 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | Endpoint | ADMIN | OWNER | EMPLOYEE | CUSTOMER | Anonymous |
 | --- | --- | --- | --- | --- | --- |
 | `POST /restaurants` | Allowed | 403 | 403 | 403 | 401 |
+| `GET /restaurants` | 403 | 403 | 403 | Allowed | 401 |
 | `POST /restaurants/{restaurantId}/employees` | 403 | Own restaurant | 403 | 403 | 401 |
 | `POST /dishes` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
@@ -141,6 +142,39 @@ The `restaurants` table has a generated `BIGINT` primary key and a required `BIG
 | `phone_number` | `VARCHAR(13)`. An initial `+` counts toward the 13-character limit. |
 
 The `uk_restaurants_nit` unique index covers the full NIT. The application checks for duplicates before looking up the user, and MySQL enforces uniqueness at insert time if requests race. The adapter uses `saveAndFlush` and translates MySQL duplicate-key error 1062 for this named constraint to HTTP 409 through the REST exception handler.
+
+## List restaurants
+
+Send `GET /restaurants?page=0&size=2` with a CUSTOMER bearer token. Omitting the parameters requests `GET /restaurants?page=0&size=10`.
+
+| Parameter | Default | Allowed values |
+| --- | --- | --- |
+| `page` | 0 | Zero-based integer, 0 or greater |
+| `size` | 10 | Integer from 1 to 100 |
+
+MySQL selects only the ID, name and logo and applies pagination and ascending order by name, then by ID. The ordering is fixed. It follows the existing collation of the `restaurants.name` column. For example, with `utf8mb4_0900_ai_ci` case and accents do not distinguish names for sorting, so `arbol` and `ÁRBOL` are ordered by ID. The endpoint uses the role in the validated JWT.
+
+```json
+{
+  "content": [
+    {"id": 1, "name": "Arepas del Valle", "logoUrl": "https://example.com/arepas.png"},
+    {"id": 5, "name": "Bambu", "logoUrl": "https://example.com/bambu.png"}
+  ],
+  "page": 0,
+  "size": 2,
+  "totalElements": 12,
+  "totalPages": 6
+}
+```
+
+`page` and `size` echo the requested page and capacity. `totalElements` is the catalog size and `totalPages` depends on the requested capacity. An empty catalog or a page beyond the end returns `content: []` with the corresponding metadata.
+
+| Status | Meaning |
+| --- | --- |
+| `200 OK` | Page returned, including empty pages. |
+| `400 Bad Request` | A pagination parameter is invalid. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The caller lacks CUSTOMER. |
 
 ## Create a dish
 
@@ -294,7 +328,7 @@ The body must contain only `active` as a JSON boolean. Repeating the same reques
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies both the duplicate lookup and a direct duplicate insert against the database constraint. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation, partial updates and status changes. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies duplicate handling, paginated projections, collation order and the fixed sort. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation, partial updates and status changes. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
 
 The `test` task also generates these JaCoCo reports automatically:
 
