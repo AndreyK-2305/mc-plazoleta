@@ -30,6 +30,12 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class OrderHandlerTest {
 
+    @Test
+    void shouldDelegateAssignment() {
+        handler.assignOrder(42L, 5L);
+        org.mockito.Mockito.verify(orderServicePort).assignOrder(42L, 5L);
+    }
+
     private final List<OrderItemRequestDto> requestedItems = List.of(new OrderItemRequestDto(5L, 2));
     private final OrderRequestDto request = new OrderRequestDto(7L, requestedItems);
     private final List<OrderItem> items = List.of(new OrderItem(5L, 2));
