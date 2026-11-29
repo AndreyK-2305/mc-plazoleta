@@ -1,6 +1,9 @@
 package com.pragma.plazoleta.domain.usecase;
 
 import com.pragma.plazoleta.domain.exception.InvalidOwnerRoleException;
+import com.pragma.plazoleta.domain.exception.InvalidPaginationException;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
+import com.pragma.plazoleta.domain.model.RestaurantSummary;
 import com.pragma.plazoleta.domain.exception.InvalidRestaurantNameException;
 import com.pragma.plazoleta.domain.exception.OwnerNotFoundException;
 import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
@@ -11,13 +14,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,6 +47,25 @@ class RestaurantUseCaseTest {
 
     @InjectMocks
     private RestaurantUseCase restaurantUseCase;
+
+    @ParameterizedTest
+    @CsvSource({"0, 1", "2, 100"})
+    void shouldDelegateValidPaginationAndAvoidCallingUsers(int page, int size) {
+        PaginatedResult<RestaurantSummary> expected = new PaginatedResult<>(List.of(), page, size, 0, 0);
+        when(restaurantPersistencePort.listRestaurants(page, size)).thenReturn(expected);
+
+        assertEquals(expected, restaurantUseCase.listRestaurants(page, size));
+        verify(restaurantPersistencePort).listRestaurants(page, size);
+        verifyNoInteractions(userServiceClientPort);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, 10", "0, 0", "0, -1", "0, 101"})
+    void shouldRejectInvalidPaginationBeforeCallingEitherPort(int page, int size) {
+        assertThrows(InvalidPaginationException.class, () -> restaurantUseCase.listRestaurants(page, size));
+
+        verifyNoInteractions(restaurantPersistencePort, userServiceClientPort);
+    }
 
     @Test
     void shouldSaveRestaurantWhenUserIsAnOwner() {
