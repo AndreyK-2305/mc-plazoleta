@@ -4,13 +4,19 @@ import com.pragma.plazoleta.domain.api.IOrderServicePort;
 import com.pragma.plazoleta.domain.exception.ActiveOrderAlreadyExistsException;
 import com.pragma.plazoleta.domain.exception.DishNotFoundException;
 import com.pragma.plazoleta.domain.exception.DishRestaurantMismatchException;
+import com.pragma.plazoleta.domain.exception.EmployeeRestaurantNotFoundException;
 import com.pragma.plazoleta.domain.exception.InactiveDishException;
+import com.pragma.plazoleta.domain.exception.InvalidOrderListingException;
+import com.pragma.plazoleta.domain.exception.InvalidPaginationException;
 import com.pragma.plazoleta.domain.exception.RestaurantNotFoundException;
 import com.pragma.plazoleta.domain.model.Dish;
 import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderItem;
+import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.domain.model.PaginatedResult;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
+import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
 
 import java.time.Clock;
@@ -24,13 +30,16 @@ public class OrderUseCase implements IOrderServicePort {
     private final IOrderPersistencePort orderPersistencePort;
     private final IRestaurantPersistencePort restaurantPersistencePort;
     private final IDishPersistencePort dishPersistencePort;
+    private final IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort;
     private final Clock clock;
 
     public OrderUseCase(IOrderPersistencePort orderPersistencePort, IRestaurantPersistencePort restaurantPersistencePort,
-                        IDishPersistencePort dishPersistencePort, Clock clock) {
+                        IDishPersistencePort dishPersistencePort,
+                        IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort, Clock clock) {
         this.orderPersistencePort = orderPersistencePort;
         this.restaurantPersistencePort = restaurantPersistencePort;
         this.dishPersistencePort = dishPersistencePort;
+        this.restaurantEmployeePersistencePort = restaurantEmployeePersistencePort;
         this.clock = clock;
     }
 
@@ -49,6 +58,26 @@ public class OrderUseCase implements IOrderServicePort {
         validateDishes(restaurantId, requestedItems);
         Order order = Order.create(customerId, restaurantId, clock.instant(), requestedItems);
         return orderPersistencePort.saveOrder(order);
+    }
+
+    @Override
+    public PaginatedResult<Order> listOrders(Long employeeId, OrderStatus status, int page, int size) {
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderListingException("Employee ID must be positive");
+        }
+        if (status == null) {
+            throw new InvalidOrderListingException("Order status is required");
+        }
+        if (page < 0) {
+            throw new InvalidPaginationException("Page must be greater than or equal to zero");
+        }
+        if (size < 1 || size > 100) {
+            throw new InvalidPaginationException("Size must be between 1 and 100");
+        }
+
+        Long restaurantId = restaurantEmployeePersistencePort.findRestaurantIdByEmployeeId(employeeId)
+                .orElseThrow(EmployeeRestaurantNotFoundException::new);
+        return orderPersistencePort.listOrders(restaurantId, status, page, size);
     }
 
     private void validateDishes(Long restaurantId, List<OrderItem> items) {

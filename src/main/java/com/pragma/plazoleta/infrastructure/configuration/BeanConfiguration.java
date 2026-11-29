@@ -58,8 +58,9 @@ public class BeanConfiguration {
 
     @Bean
     public IOrderServicePort orderServicePort(IOrderPersistencePort orders, IRestaurantPersistencePort restaurants,
-                                              IDishPersistencePort dishes, Clock orderClock) {
-        return new TransactionalOrderService(new OrderUseCase(orders, restaurants, dishes, orderClock));
+                                              IDishPersistencePort dishes, IRestaurantEmployeePersistencePort employees,
+                                              Clock orderClock) {
+        return new TransactionalOrderService(new OrderUseCase(orders, restaurants, dishes, employees, orderClock));
     }
 
     @Bean

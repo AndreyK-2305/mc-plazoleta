@@ -18,4 +18,7 @@ public interface IRestaurantEmployeeRepository extends JpaRepository<RestaurantE
     void insertIfAbsent(long restaurantId, long employeeId);
 
     Optional<RestaurantEmployeeEntity> findByEmployeeId(long employeeId);
+
+    @Query("SELECT association.restaurant.id FROM RestaurantEmployeeEntity association WHERE association.employeeId = :employeeId")
+    Optional<Long> findRestaurantIdByEmployeeId(Long employeeId);
 }
