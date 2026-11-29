@@ -23,10 +23,17 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
+import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+
+import java.util.Optional;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.mapping;
@@ -84,6 +91,63 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
         List<Order> content = headers.isEmpty() ? List.of() : restoreOrders(restaurantId, headers.getContent());
         return new PaginatedResult<>(content, headers.getNumber(), headers.getSize(),
                 headers.getTotalElements(), headers.getTotalPages());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Order> findByIdAndRestaurantIdForUpdate(
+            Long orderId,
+            Long restaurantId
+    ) {
+        return orderRepository
+                .findByIdAndRestaurantIdForUpdate(orderId, restaurantId)
+                .map(entity ->
+                        restoreOrders(
+                                restaurantId,
+                                List.of(entity)
+                        ).getFirst()
+                );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void updateOrder(
+            Order order,
+            OrderStatus previousStatus
+    ) {
+
+        OrderEntity entity = orderRepository
+                .findById(order.getId())
+                .orElseThrow(OrderNotFoundException::new);
+
+        if (!order.getRestaurantId().equals(
+                entity.getRestaurant().getId())) {
+            throw new OrderNotFoundException();
+        }
+
+        if (entity.getStatus() != previousStatus) {
+            throw new InvalidOrderStateException(
+                    "Order state has changed"
+            );
+        }
+
+        entity.applyTransition(
+                order.getEmployeeId(),
+                order.getStatus()
+        );
+
+        Instant occurredAt = Instant.now()
+                .truncatedTo(ChronoUnit.MICROS);
+
+        entityManager.persist(
+                new OrderOutboxEntity(
+                        entity,
+                        previousStatus,
+                        occurredAt
+                )
+        );
+
+        orderRepository.flush();
     }
 
     private Page<OrderEntity> findWithLargeOffset(Long restaurantId, OrderStatus status, PageRequest request) {

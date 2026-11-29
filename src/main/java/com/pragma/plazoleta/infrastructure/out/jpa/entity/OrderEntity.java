@@ -17,6 +17,7 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -28,6 +29,7 @@ import java.util.List;
 @Entity
 @Table(name = "orders")
 @Getter
+@DynamicUpdate
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderEntity {
 
@@ -71,5 +73,13 @@ public class OrderEntity {
 
     public void addItem(DishEntity dish, int quantity) {
         items.add(new OrderItemEntity(this, dish, quantity));
+    }
+
+    public void applyTransition(
+            Long employeeId,
+            OrderStatus status
+    ) {
+        this.employeeId = employeeId;
+        this.status = status;
     }
 }

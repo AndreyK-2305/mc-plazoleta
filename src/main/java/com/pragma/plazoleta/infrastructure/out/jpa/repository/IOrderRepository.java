@@ -7,6 +7,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import java.util.Optional;
 
 import java.util.Collection;
 import java.util.List;
@@ -42,4 +45,15 @@ public interface IOrderRepository extends JpaRepository<OrderEntity, Long> {
 
         int getQuantity();
     }
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT o FROM OrderEntity o
+        WHERE o.id = :orderId
+        AND o.restaurant.id = :restaurantId
+        """)
+    Optional<OrderEntity> findByIdAndRestaurantIdForUpdate(
+            @Param("orderId") Long orderId,
+            @Param("restaurantId") Long restaurantId
+    );
 }

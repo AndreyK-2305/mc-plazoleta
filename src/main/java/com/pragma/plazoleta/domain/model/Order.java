@@ -1,6 +1,7 @@
 package com.pragma.plazoleta.domain.model;
 
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
+import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -62,6 +63,37 @@ public final class Order {
                 throw new InvalidOrderException("Order must contain only one item per dish");
             }
         }
+    }
+
+    public Order assignTo(Long employeeId) {
+
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderException(
+                    "Employee ID must be positive"
+            );
+        }
+
+        if (this.status != OrderStatus.PENDING) {
+            throw new InvalidOrderStateException(
+                    "Only pending orders can be assigned"
+            );
+        }
+
+        if (this.employeeId != null) {
+            throw new InvalidOrderStateException(
+                    "Order already has an assigned employee"
+            );
+        }
+
+        return Order.restore(
+                this.id,
+                this.customerId,
+                this.restaurantId,
+                employeeId,
+                this.createdAt,
+                OrderStatus.IN_PREPARATION,
+                this.items
+        );
     }
 
     public Long getId() {

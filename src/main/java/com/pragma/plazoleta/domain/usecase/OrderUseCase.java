@@ -18,6 +18,8 @@ import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
+import com.pragma.plazoleta.domain.exception.InvalidOrderException;
+import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
 
 import java.time.Clock;
 import java.util.List;
@@ -78,6 +80,37 @@ public class OrderUseCase implements IOrderServicePort {
         Long restaurantId = restaurantEmployeePersistencePort.findRestaurantIdByEmployeeId(employeeId)
                 .orElseThrow(EmployeeRestaurantNotFoundException::new);
         return orderPersistencePort.listOrders(restaurantId, status, page, size);
+    }
+
+    @Override
+    public void assignOrder(Long orderId, Long employeeId) {
+
+        if (orderId == null || orderId <= 0) {
+            throw new InvalidOrderException(
+                    "Order ID must be positive"
+            );
+        }
+
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderException(
+                    "Employee ID must be positive"
+            );
+        }
+
+        Long restaurantId = restaurantEmployeePersistencePort
+                .findRestaurantIdByEmployeeId(employeeId)
+                .orElseThrow(EmployeeRestaurantNotFoundException::new);
+
+        Order order = orderPersistencePort
+                .findByIdAndRestaurantIdForUpdate(orderId, restaurantId)
+                .orElseThrow(OrderNotFoundException::new);
+
+        Order assignedOrder = order.assignTo(employeeId);
+
+        orderPersistencePort.updateOrder(
+                assignedOrder,
+                order.getStatus()
+        );
     }
 
     private void validateDishes(Long restaurantId, List<OrderItem> items) {

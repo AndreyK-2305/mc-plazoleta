@@ -30,4 +30,10 @@ public class TransactionalOrderService implements IOrderServicePort {
     public PaginatedResult<Order> listOrders(Long employeeId, OrderStatus status, int page, int size) {
         return orderUseCase.listOrders(employeeId, status, page, size);
     }
+
+    @Override
+    @Transactional
+    public void assignOrder(Long orderId, Long employeeId) {
+        orderUseCase.assignOrder(orderId, employeeId);
+    }
 }
