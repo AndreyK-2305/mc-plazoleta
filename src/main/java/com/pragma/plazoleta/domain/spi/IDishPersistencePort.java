@@ -10,4 +10,6 @@ public interface IDishPersistencePort {
     Optional<Dish> findById(Long id);
 
     void updateDish(Dish dish);
+
+    void updateDishStatus(Dish dish);
 }

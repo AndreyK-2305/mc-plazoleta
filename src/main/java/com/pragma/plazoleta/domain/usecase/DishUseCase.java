@@ -87,6 +87,14 @@ public class DishUseCase implements IDishServicePort {
         dishPersistencePort.updateDish(dish);
     }
 
+    @Override
+    public void updateDishStatus(Long dishId, boolean active, Long ownerId) {
+        Dish dish = dishPersistencePort.findById(dishId).orElseThrow(DishNotFoundException::new);
+        validateRestaurantOwnership(dish.getRestaurantId(), ownerId);
+        dish.setActive(active);
+        dishPersistencePort.updateDishStatus(dish);
+    }
+
     private void validateRestaurantOwnership(
             Long restaurantId,
             Long ownerId
