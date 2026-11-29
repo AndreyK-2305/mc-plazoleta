@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pragma.plazoleta.application.dto.request.RestaurantRequestDto;
 import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
 import com.pragma.plazoleta.domain.model.Restaurant;
+import com.pragma.plazoleta.domain.model.RestaurantSummary;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
@@ -52,9 +53,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -78,6 +81,7 @@ class RestaurantCreationIntegrationTest {
     private static final String NIT = "000900123456";
     private static final ExecutorService USERS_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
     private static final AtomicReference<List<String>> AUTHORIZATION = new AtomicReference<>(List.of());
+    private static final AtomicInteger ROLE_LOOKUPS = new AtomicInteger();
     private static final HttpServer USERS_SERVER = startUsersServer();
 
     @FeignClient(name = "relay-control", url = "${services.users.url}")
@@ -131,6 +135,7 @@ class RestaurantCreationIntegrationTest {
     void clearRestaurants() {
         repository.deleteAllInBatch();
         AUTHORIZATION.set(List.of());
+        ROLE_LOOKUPS.set(0);
     }
 
     @AfterAll
@@ -263,6 +268,153 @@ class RestaurantCreationIntegrationTest {
                 .andExpect(jsonPath(properties + ".phoneNumber.maxLength").value(13));
     }
 
+    @Test
+    void shouldSortAndPageTheProjectedCatalogInMySql(CapturedOutput output) throws Exception {
+        long zeta = saveListingRestaurant("Zeta", "101");
+        long firstBambu = saveListingRestaurant("Bambu", "102");
+        long lowerCase = saveListingRestaurant("arbol", "103");
+        long accented = saveListingRestaurant("\u00c1RBOL", "104");
+        long secondBambu = saveListingRestaurant("Bambu", "105");
+        long cacao = saveListingRestaurant("Cacao", "106");
+        long delta = saveListingRestaurant("Delta", "107");
+        String collation = jdbcTemplate.queryForObject("""
+                SELECT COLLATION_NAME FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'restaurants' AND COLUMN_NAME = 'name'
+                """, String.class);
+        assertEquals("utf8mb4_0900_ai_ci", collation);
+
+        list("0", "2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalPages").value(4))
+                .andExpect(jsonPath("$.content[0].id").value(lowerCase))
+                .andExpect(jsonPath("$.content[1].id").value(accented));
+
+        list("1", "2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(firstBambu))
+                .andExpect(jsonPath("$.content[1].id").value(secondBambu))
+                .andExpect(jsonPath("$.content[0].logoUrl").value("https://example.com/102.png"))
+                .andExpect(jsonPath("$.content[0].nit").doesNotExist())
+                .andExpect(jsonPath("$.content[0].phoneNumber").doesNotExist())
+                .andExpect(jsonPath("$.content[0].address").doesNotExist())
+                .andExpect(jsonPath("$.content[0].ownerId").doesNotExist());
+
+        list("2", "2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(cacao))
+                .andExpect(jsonPath("$.content[1].id").value(delta));
+
+        list("3", "2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(zeta))
+                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalPages").value(4));
+
+        list("1", "3")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(3))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.content[0].id").value(secondBambu));
+
+        assertTrue(output.getOut().lines().anyMatch(line -> line.matches(
+                "Hibernate: select \\w+\\.id,\\s*\\w+\\.name,\\s*\\w+\\.logo_url from restaurants \\w+"
+                        + " order by (?:2,\\s*1|\\w+\\.name(?: asc)?,\\s*\\w+\\.id(?: asc)?)"
+                        + " limit \\?\\s*,\\s*\\?\\s*")),
+                "MySQL must receive only the summary projection with ORDER BY and offset/limit");
+        assertEquals(0, ROLE_LOOKUPS.get());
+    }
+
+    @Test
+    void shouldQueryOnlyRequestedWindowViaNativeOffsetFallback() {
+        saveListingRestaurant("Zeta", "201");
+        long alpha = saveListingRestaurant("Alpha", "202");
+        saveListingRestaurant("Arepas", "203");
+
+        assertEquals(List.of(new RestaurantSummary(alpha, "Alpha", "https://example.com/202.png")),
+                repository.findProjectedWindow(0L, 1));
+        assertEquals(List.of(), repository.findProjectedWindow(3_000_000_000L, 2));
+        assertEquals(0, ROLE_LOOKUPS.get());
+    }
+
+    @Test
+    void shouldReturnAnEmptyPageForAnEmptyCatalog() throws Exception {
+        list("1", "10")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0));
+        assertEquals(0, ROLE_LOOKUPS.get());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"4, 2", "2147483647, 100"})
+    void shouldReturnEmptyPageAndCatalogTotalsForOutOfRangePage(int page, int size) throws Exception {
+        saveListingRestaurant("Arepas", "301");
+        list(Integer.toString(page), Integer.toString(size))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(page))
+                .andExpect(jsonPath("$.size").value(size))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,10", "0,0", "0,-1", "0,101"})
+    void shouldRejectInvalidPagination(int page, int size) throws Exception {
+        list(Integer.toString(page), Integer.toString(size)).andExpect(status().isBadRequest());
+        assertEquals(0, ROLE_LOOKUPS.get());
+    }
+
+    @Test
+    void shouldIgnoreClientSortAndEnforceDefaultOrderingAndPagination() throws Exception {
+        saveListingRestaurant("Zeta", "401");
+        long alpha = saveListingRestaurant("Arepas", "402");
+        mockMvc.perform(get("/restaurants").param("sort", "name,desc")
+                        .header("Authorization", "Bearer " + TestJwt.token("CUSTOMER", 1L)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.content[0].id").value(alpha));
+    }
+
+    @Test
+    void shouldDocumentListingAndPreserveRestaurantCreation() throws Exception {
+        String operation = "$.paths['/restaurants'].get";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/restaurants'].post.responses['201']").exists())
+                .andExpect(jsonPath(operation + ".security[0].bearerAuth").exists())
+                .andExpect(jsonPath(operation + ".responses['200'].content['application/json'].schema").exists())
+                .andExpect(jsonPath(operation + ".responses['200'].content['application/json'].example.content[0].name")
+                        .value("Arepas del Valle"))
+                .andExpect(jsonPath(operation + ".responses['400']").exists())
+                .andExpect(jsonPath(operation + ".responses['401']").exists())
+                .andExpect(jsonPath(operation + ".responses['403']").exists())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'page')].schema.type").value(contains("integer")))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'page')].schema.default").value(contains(0)))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'size')].schema.type").value(contains("integer")))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'size')].schema.default").value(contains(10)))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'size')].schema.maximum").value(contains(100)));
+    }
+
+    private long saveListingRestaurant(String name, String nit) {
+        return repository.saveAndFlush(new RestaurantEntity(null, name, nit, "Private address", "+573000000000",
+                "https://example.com/" + nit + ".png", 91L)).getId();
+    }
+
+    private ResultActions list(String page, String size) throws Exception {
+        return mockMvc.perform(get("/restaurants").param("page", page).param("size", size)
+                .header("Authorization", "Bearer " + TestJwt.token("CUSTOMER", 1L)));
+    }
+
     private RestaurantRequestDto requestFor(Long ownerId) {
         return new RestaurantRequestDto("Restaurant 24", NIT, "Main Street 123",
                 "+573000000000", "https://example.com/logo.png", ownerId);
@@ -342,6 +494,7 @@ class RestaurantCreationIntegrationTest {
 
     private static void respondToRoleLookup(HttpExchange exchange) throws IOException {
         try (exchange) {
+            ROLE_LOOKUPS.incrementAndGet();
             AUTHORIZATION.set(List.copyOf(exchange.getRequestHeaders().getOrDefault("Authorization", List.of())));
             if (!"GET".equals(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(405, -1);

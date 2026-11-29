@@ -20,6 +20,11 @@ public class ControllerAdvisor {
         return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
+    @ExceptionHandler(InvalidPaginationException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidPagination(InvalidPaginationException exception) {
+        return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
     @ExceptionHandler(OwnerNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleMissingOwner(OwnerNotFoundException exception) {
         return errorResponse(HttpStatus.NOT_FOUND, exception.getMessage());
