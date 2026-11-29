@@ -103,6 +103,7 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | `PATCH /dishes/{id}/status` | 403 | Own restaurant | 403 | 403 | 401 |
 | `POST /orders` | 403 | 403 | 403 | Allowed | 401 |
 | `GET /orders` | 403 | 403 | Allowed for associated restaurant | 403 | 401 |
+| `PATCH /orders/{orderId}/assign` | 403 | 403 | Allowed for associated restaurant | 403 | 401 |
 
 The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
 
@@ -442,6 +443,21 @@ Totals cover only the associated restaurant and selected status. Orders are sort
 | `400 Bad Request` | The status is missing or invalid, or the pagination parameters are invalid. |
 | `401 Unauthorized` | The bearer token is missing or invalid. |
 | `403 Forbidden` | The caller lacks EMPLOYEE or has no restaurant association. |
+
+## Assign an order
+
+Send `PATCH /orders/12/assign` with an EMPLOYEE bearer token and no body. The employee must be associated with the order's restaurant. A pending order without an assigned employee is assigned to the authenticated employee and moves to `IN_PREPARATION`.
+
+The transaction holds a pessimistic lock on the order and commits the assignment and its outbox event together. Concurrent assignments cannot overwrite the winner. SMS delivery and event publication remain pending.
+
+| Status | Meaning |
+| --- | --- |
+| `204 No Content` | Assignment completed. |
+| `400 Bad Request` | The order ID is invalid. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The caller lacks EMPLOYEE or a restaurant association. |
+| `404 Not Found` | The order does not exist in the employee's restaurant. |
+| `409 Conflict` | The order is not pending or already has an employee. |
 
 ## Order persistence
 
