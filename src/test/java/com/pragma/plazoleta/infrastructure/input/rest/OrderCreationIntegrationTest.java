@@ -35,6 +35,7 @@ import org.testcontainers.containers.MySQLContainer;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -88,6 +89,7 @@ class OrderCreationIntegrationTest {
 
     @BeforeEach
     void prepareFixtures() {
+        // Reset only the isolated Testcontainers database, in foreign-key order.
         jdbc.update("DELETE FROM order_outbox");
         jdbc.update("DELETE FROM order_items");
         jdbc.update("DELETE FROM orders");
@@ -106,7 +108,7 @@ class OrderCreationIntegrationTest {
         OrderRequestDto request = new OrderRequestDto(restaurantId,
                 List.of(new OrderItemRequestDto(dishId, 2), new OrderItemRequestDto(secondDishId, 1)));
 
-        long orderId = expectCreated(request, CUSTOMER_ID);
+        long orderId = expectCreated(request);
 
         assertEquals(List.of("1", "2", "3"), jdbc.queryForList("""
                 SELECT version FROM flyway_schema_history WHERE type = 'SQL' AND success ORDER BY installed_rank
@@ -143,7 +145,7 @@ class OrderCreationIntegrationTest {
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"PENDING", "IN_PREPARATION", "READY"})
     void shouldRejectAnotherActiveOrderAcrossRestaurants(OrderStatus activeStatus) throws Exception {
-        long existingId = expectCreated(singleDishOrder(otherRestaurantId, otherDishId), CUSTOMER_ID);
+        long existingId = expectCreated(singleDishOrder(otherRestaurantId, otherDishId));
         jdbc.update("UPDATE orders SET status = ? WHERE id = ?", activeStatus.name(), existingId);
 
         submit(singleDishOrder(restaurantId, dishId), CUSTOMER_ID)
@@ -157,10 +159,10 @@ class OrderCreationIntegrationTest {
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"DELIVERED", "CANCELLED"})
     void shouldAllowNewOrderAfterTerminalOrder(OrderStatus terminalStatus) throws Exception {
-        long existingId = expectCreated(singleDishOrder(otherRestaurantId, otherDishId), CUSTOMER_ID);
+        long existingId = expectCreated(singleDishOrder(otherRestaurantId, otherDishId));
         jdbc.update("UPDATE orders SET status = ? WHERE id = ?", terminalStatus.name(), existingId);
 
-        long orderId = expectCreated(singleDishOrder(restaurantId, dishId), CUSTOMER_ID);
+        long orderId = expectCreated(singleDishOrder(restaurantId, dishId));
 
         assertInitialOrder(orderId, CUSTOMER_ID, restaurantId, List.of(new OrderItem(dishId, 1)));
         assertEquals(terminalStatus.name(), jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, existingId));
@@ -169,7 +171,7 @@ class OrderCreationIntegrationTest {
 
     @Test
     void shouldCommitOnlyOneConcurrentOrderFromTheSameCustomerAcrossRestaurants() throws Exception {
-        List<MvcResult> results = submitConcurrently(singleDishOrder(restaurantId, dishId), CUSTOMER_ID,
+        List<MvcResult> results = submitConcurrently(singleDishOrder(restaurantId, dishId),
                 singleDishOrder(otherRestaurantId, otherDishId), CUSTOMER_ID);
 
         assertEquals(List.of(HttpStatus.CREATED.value(), HttpStatus.CONFLICT.value()),
@@ -190,7 +192,7 @@ class OrderCreationIntegrationTest {
     @Test
     void shouldAcceptConcurrentOrdersFromDifferentCustomers() throws Exception {
         long otherCustomer = CUSTOMER_ID + 1;
-        List<MvcResult> results = submitConcurrently(singleDishOrder(restaurantId, dishId), CUSTOMER_ID,
+        List<MvcResult> results = submitConcurrently(singleDishOrder(restaurantId, dishId),
                 singleDishOrder(restaurantId, dishId), otherCustomer);
 
         assertEquals(List.of(HttpStatus.CREATED.value(), HttpStatus.CREATED.value()),
@@ -201,8 +203,8 @@ class OrderCreationIntegrationTest {
     }
 
     @Test
-    void shouldPublishTheStrictOrderContractInOpenApi() throws Exception {
-        JsonNode api = readResponse(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn());
+    void shouldDocumentOrderCreationEndpointAndSecurity() throws Exception {
+        JsonNode api = getOpenApiDocument();
         JsonNode orderPath = api.at("/paths/~1orders");
         JsonNode operation = orderPath.path("post");
 
@@ -215,7 +217,11 @@ class OrderCreationIntegrationTest {
         assertTrue(description.contains("CUSTOMER"));
         assertTrue(description.contains("PENDING"));
         assertTrue(description.contains("across all restaurants"));
+    }
 
+    @Test
+    void shouldDocumentOrderCreationRequestExample() throws Exception {
+        JsonNode operation = getOpenApiDocument().at("/paths/~1orders/post");
         JsonNode request = operation.at("/requestBody/content/application~1json");
         JsonNode example = request.path("example");
         assertTrue(operation.at("/requestBody/required").asBoolean());
@@ -223,7 +229,12 @@ class OrderCreationIntegrationTest {
         assertEquals(2, example.path("items").size());
         assertTrue(example.at("/items/0/dishId").isIntegralNumber());
         assertTrue(example.at("/items/0/quantity").isIntegralNumber());
+    }
 
+    @Test
+    void shouldDocumentStrictOrderRequestSchema() throws Exception {
+        JsonNode api = getOpenApiDocument();
+        JsonNode request = api.at("/paths/~1orders/post/requestBody/content/application~1json");
         JsonNode orderSchema = resolveSchema(api, request.path("schema"));
         assertClosedSchema(orderSchema, Set.of("restaurantId", "items"));
         assertInteger(orderSchema.at("/properties/restaurantId"), "int64");
@@ -234,7 +245,12 @@ class OrderCreationIntegrationTest {
         assertClosedSchema(itemSchema, Set.of("dishId", "quantity"));
         assertInteger(itemSchema.at("/properties/dishId"), "int64");
         assertInteger(itemSchema.at("/properties/quantity"), "int32");
+    }
 
+    @Test
+    void shouldDocumentOrderCreationResponseSchema() throws Exception {
+        JsonNode api = getOpenApiDocument();
+        JsonNode operation = api.at("/paths/~1orders/post");
         JsonNode responses = operation.path("responses");
         assertEquals(Set.of("201", "400", "401", "403", "404", "409"), fieldNames(responses));
         JsonNode response = responses.at("/201/content/application~1json");
@@ -245,7 +261,13 @@ class OrderCreationIntegrationTest {
         assertEquals("int64", responseFields.at("/orderId/format").asText());
     }
 
-    private List<MvcResult> submitConcurrently(OrderRequestDto first, long firstCustomer,
+    private JsonNode getOpenApiDocument() throws Exception {
+        return readResponse(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn());
+    }
+
+    private List<MvcResult> submitConcurrently(OrderRequestDto first,
                                                OrderRequestDto second, long secondCustomer) throws Exception {
         CountDownLatch checked = new CountDownLatch(2);
         CountDownLatch proceed = new CountDownLatch(1);
@@ -261,7 +283,7 @@ class OrderCreationIntegrationTest {
         List<MvcResult> results;
         try (var executor = Executors.newFixedThreadPool(2)) {
             try {
-                var firstRequest = executor.submit(() -> submit(first, firstCustomer).andReturn());
+                var firstRequest = executor.submit(() -> submit(first, CUSTOMER_ID).andReturn());
                 var secondRequest = executor.submit(() -> submit(second, secondCustomer).andReturn());
                 assertTrue(checked.await(15, TimeUnit.SECONDS), "Both transactions must complete the active-order check");
                 proceed.countDown();
@@ -343,8 +365,8 @@ class OrderCreationIntegrationTest {
                 .content(json.writeValueAsBytes(request)));
     }
 
-    private long expectCreated(OrderRequestDto request, long customerId) throws Exception {
-        return createdId(submit(request, customerId).andExpect(status().isCreated())
+    private long expectCreated(OrderRequestDto request) throws Exception {
+        return createdId(submit(request, CUSTOMER_ID).andExpect(status().isCreated())
                 .andExpect(header().doesNotExist("Location")).andReturn());
     }
 
@@ -369,7 +391,9 @@ class OrderCreationIntegrationTest {
                 INSERT INTO restaurants (nit, owner_id, name, address, phone_number, logo_url)
                 VALUES (?, 9, 'Restaurant', 'Main Street', '+573000000000', 'https://example.com/logo.png')
                 """, nit);
-        return jdbc.queryForObject("SELECT id FROM restaurants WHERE nit = ?", Long.class, nit);
+        return Objects.requireNonNull(
+                jdbc.queryForObject("SELECT id FROM restaurants WHERE nit = ?", Long.class, nit),
+                "Inserted restaurant must have an ID");
     }
 
     private long insertDish(String name, long restaurant, boolean active) {
@@ -378,6 +402,9 @@ class OrderCreationIntegrationTest {
                 VALUES (?, 15000, 'Description', 'https://example.com/dish.png', ?,
                         (SELECT id FROM categories WHERE name = 'FAST_FOOD'), ?)
                 """, name, restaurant, active);
-        return jdbc.queryForObject("SELECT id FROM dishes WHERE name = ? AND restaurant_id = ?", Long.class, name, restaurant);
+        return Objects.requireNonNull(
+                jdbc.queryForObject("SELECT id FROM dishes WHERE name = ? AND restaurant_id = ?",
+                        Long.class, name, restaurant),
+                "Inserted dish must have an ID");
     }
 }

@@ -239,6 +239,72 @@ class OrderJpaAdapterTest {
         return header;
     }
 
+    @Test
+    void shouldRestoreTheLockedOrderAndItsItems() {
+        when(orders.findByIdAndRestaurantIdForUpdate(31L, RESTAURANT_ID))
+                .thenReturn(java.util.Optional.of(header(31L, 42L)));
+        List<OrderItemRow> rows = List.of(item(31L, 7L, 3));
+        when(orders.findItemsByOrderIds(List.of(31L))).thenReturn(rows);
+        Order order = adapter.findByIdAndRestaurantIdForUpdate(31L, RESTAURANT_ID).orElseThrow();
+        assertEquals(31L, order.getId());
+        assertEquals(RESTAURANT_ID, order.getRestaurantId());
+        assertEquals(CUSTOMER_ID, order.getCustomerId());
+        assertEquals(42L, order.getEmployeeId());
+        assertEquals(CREATED_AT, order.getCreatedAt());
+        assertEquals(OrderStatus.READY, order.getStatus());
+        assertEquals(List.of(new OrderItem(7L, 3)), order.getItems());
+    }
+
+    @Test
+    void shouldSkipItemLookupWhenTheLockedOrderIsMissing() {
+        when(orders.findByIdAndRestaurantIdForUpdate(31L, RESTAURANT_ID)).thenReturn(java.util.Optional.empty());
+        assertTrue(adapter.findByIdAndRestaurantIdForUpdate(31L, RESTAURANT_ID).isEmpty());
+        verify(orders).findByIdAndRestaurantIdForUpdate(31L, RESTAURANT_ID);
+        verifyNoMoreInteractions(orders);
+    }
+
+    @Test
+    void shouldRejectStalePreviousStatusWithoutAddingAnEvent() {
+        OrderEntity stored = header(31L, null);
+        when(orders.findById(31L)).thenReturn(java.util.Optional.of(stored));
+        Order pending = Order.restore(31L, CUSTOMER_ID, RESTAURANT_ID, null, CREATED_AT, OrderStatus.PENDING,
+                List.of(new OrderItem(7L, 3)));
+        Order assigned = pending.assignTo(42L);
+        assertThrows(com.pragma.plazoleta.domain.exception.InvalidOrderStateException.class,
+                () -> adapter.updateOrder(assigned, OrderStatus.PENDING));
+        assertEquals(OrderStatus.READY, stored.getStatus());
+        assertNull(stored.getEmployeeId());
+        verifyNoInteractions(entityManager);
+    }
+
+    @Test
+    void shouldUpdateManagedEntityAndFlushItsTransitionEvent() {
+        OrderEntity stored = new OrderEntity(CUSTOMER_ID, restaurant, null, CREATED_AT, OrderStatus.PENDING);
+        ReflectionTestUtils.setField(stored, "id", 31L);
+        stored.addItem(firstDish, 3);
+        when(orders.findById(31L)).thenReturn(java.util.Optional.of(stored));
+        Order pending = Order.restore(31L, CUSTOMER_ID, RESTAURANT_ID, null, CREATED_AT, OrderStatus.PENDING,
+                List.of(new OrderItem(FIRST_DISH_ID, 3)));
+
+        adapter.updateOrder(pending.assignTo(42L), OrderStatus.PENDING);
+
+        var event = ArgumentCaptor.forClass(OrderOutboxEntity.class);
+        var calls = inOrder(orders, entityManager);
+        calls.verify(orders).findById(31L);
+        calls.verify(entityManager).persist(event.capture());
+        calls.verify(orders).flush();
+        verifyNoMoreInteractions(orders, entityManager);
+        assertEquals(42L, stored.getEmployeeId());
+        assertEquals(OrderStatus.IN_PREPARATION, stored.getStatus());
+        assertEquals(CREATED_AT, stored.getCreatedAt());
+        assertSame(firstDish, stored.getItems().getFirst().getDish());
+        assertEquals(3, stored.getItems().getFirst().getQuantity());
+        assertEquals(OrderStatus.PENDING, event.getValue().getPreviousStatus());
+        assertEquals(OrderStatus.IN_PREPARATION, event.getValue().getNewStatus());
+        assertEquals(42L, event.getValue().getEmployeeId());
+        assertNull(event.getValue().getPublishedAt());
+    }
+
     private static OrderItemRow item(long orderId, long dishId, int quantity) {
         OrderItemRow row = mock(OrderItemRow.class);
         when(row.getOrderId()).thenReturn(orderId);

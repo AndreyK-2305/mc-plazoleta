@@ -60,12 +60,21 @@ public class OrderOutboxEntity {
     private Instant publishedAt;
 
     public OrderOutboxEntity(OrderEntity order) {
+        this(order, null, order.getCreatedAt());
+    }
+
+    public OrderOutboxEntity(
+            OrderEntity order,
+            OrderStatus previousStatus,
+            Instant occurredAt
+    ) {
         this.eventId = UUID.randomUUID();
         this.order = order;
         this.customerId = order.getCustomerId();
         this.restaurantId = order.getRestaurant().getId();
         this.employeeId = order.getEmployeeId();
+        this.previousStatus = previousStatus;
         this.newStatus = order.getStatus();
-        this.occurredAt = order.getCreatedAt();
+        this.occurredAt = occurredAt;
     }
 }

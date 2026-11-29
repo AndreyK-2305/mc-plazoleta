@@ -34,4 +34,9 @@ public class OrderHandler implements IOrderHandler {
     public PaginatedResponseDto<OrderDetailResponseDto> listOrders(Long employeeId, OrderStatus status, int page, int size) {
         return orderDetailResponseMapper.toResponse(orderServicePort.listOrders(employeeId, status, page, size));
     }
+
+    @Override
+    public void assignOrder(Long orderId, Long employeeId) {
+        orderServicePort.assignOrder(orderId, employeeId);
+    }
 }

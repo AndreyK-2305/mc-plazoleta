@@ -26,6 +26,7 @@ public class SecurityConfiguration {
 
     private static final String OWNER_ROLE = "OWNER";
     private static final String CUSTOMER_ROLE = "CUSTOMER";
+    private static final String EMPLOYEE_ROLE = "EMPLOYEE";
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -78,10 +79,15 @@ public class SecurityConfiguration {
                                 HttpMethod.GET,
                                 "/restaurants/*/dishes"
                         ).hasRole(CUSTOMER_ROLE)
-                        .requestMatchers(
-                                HttpMethod.POST, "/orders"
-                        ).hasRole(CUSTOMER_ROLE)
-                        .requestMatchers(HttpMethod.GET, "/orders").hasRole("EMPLOYEE")
+                        .requestMatchers(HttpMethod.POST, "/orders")
+                        .hasRole(CUSTOMER_ROLE)
+
+                        .requestMatchers(HttpMethod.GET, "/orders")
+                        .hasRole(EMPLOYEE_ROLE)
+
+                        .requestMatchers(HttpMethod.PATCH, "/orders/*/assign")
+                        .hasRole(EMPLOYEE_ROLE)
+
                         .anyRequest().denyAll()
                 )
 

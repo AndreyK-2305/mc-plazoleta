@@ -8,6 +8,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
+import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -122,5 +124,25 @@ public class ControllerAdvisor {
     @ExceptionHandler(EmployeeRestaurantNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleMissingEmployeeRestaurant(EmployeeRestaurantNotFoundException exception) {
         return errorResponse(HttpStatus.FORBIDDEN, exception.getMessage());
+    }
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleOrderNotFound(
+            OrderNotFoundException exception
+    ) {
+        return errorResponse(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(InvalidOrderStateException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidOrderState(
+            InvalidOrderStateException exception
+    ) {
+        return errorResponse(
+                HttpStatus.CONFLICT,
+                exception.getMessage()
+        );
     }
 }

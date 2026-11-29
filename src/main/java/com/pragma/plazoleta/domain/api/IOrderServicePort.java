@@ -12,4 +12,6 @@ public interface IOrderServicePort {
     Long createOrder(Long customerId, Long restaurantId, List<OrderItem> items);
 
     PaginatedResult<Order> listOrders(Long employeeId, OrderStatus status, int page, int size);
+
+    void assignOrder(Long orderId, Long employeeId);
 }

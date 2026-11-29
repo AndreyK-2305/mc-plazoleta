@@ -11,4 +11,6 @@ public interface IOrderHandler {
     OrderResponseDto createOrder(OrderRequestDto request, Long customerId);
 
     PaginatedResponseDto<OrderDetailResponseDto> listOrders(Long employeeId, OrderStatus status, int page, int size);
+
+    void assignOrder(Long orderId, Long employeeId);
 }

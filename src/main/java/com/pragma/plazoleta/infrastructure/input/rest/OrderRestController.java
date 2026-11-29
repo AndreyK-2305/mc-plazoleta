@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 
 import java.util.Map;
 
@@ -111,5 +113,62 @@ public class OrderRestController {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> handleUnreadableOrderRequest() {
         return ResponseEntity.badRequest().body(Map.of("message", "Invalid order request body"));
+    }
+    @PatchMapping("/orders/{orderId}/assign")
+    @Operation(
+            summary = "Assign an order to the authenticated employee",
+            description = """
+                Requires EMPLOYEE. The order must belong to the
+                employee's restaurant, be in PENDING status,
+                and have no assigned employee.
+
+                The operation assigns the authenticated employee
+                and changes the order status to IN_PREPARATION.
+                """
+    )
+    @ApiResponse(
+            responseCode = "204",
+            description = "Order assigned successfully"
+    )
+    @ApiResponse(
+            responseCode = "400",
+            description = "Invalid order ID"
+    )
+    @ApiResponse(
+            responseCode = "401",
+            description = "Missing or invalid bearer token"
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "Employee role and restaurant association required"
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = "Order not found in the employee's restaurant"
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = "Order is not pending or already assigned"
+    )
+    public ResponseEntity<Void> assignOrder(
+            @Parameter(
+                    description = "Order ID",
+                    schema = @Schema(
+                            type = "integer",
+                            format = "int64",
+                            minimum = "1"
+                    )
+            )
+            @PathVariable("orderId") Long orderId,
+
+            @Parameter(hidden = true)
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+
+        Long employeeId = Long.valueOf(jwt.getSubject());
+
+        handler.assignOrder(orderId, employeeId);
+
+        return ResponseEntity.noContent().build();
     }
 }
