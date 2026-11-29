@@ -51,6 +51,13 @@ public class DishJpaAdapter implements IDishPersistencePort {
 
     @Override
     @Transactional
+    public void updateDishStatus(Dish dish) {
+        DishEntity entity = dishRepository.findById(dish.getId()).orElseThrow(DishNotFoundException::new);
+        entity.setActive(dish.isActive());
+    }
+
+    @Override
+    @Transactional
     public void updateDish(Dish dish) {
         DishEntity entity = dishRepository.findById(dish.getId()).orElseThrow(DishNotFoundException::new);
         entity.setPrice(dish.getPrice());

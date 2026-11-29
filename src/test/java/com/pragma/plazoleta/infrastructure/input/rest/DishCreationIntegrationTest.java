@@ -461,10 +461,138 @@ class DishCreationIntegrationTest {
         return token == null ? request : request.header("Authorization", "Bearer " + token);
     }
 
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true"})
+    void shouldPersistOnlyTheRequestedStatusAndAcceptAnIdenticalRetry(boolean initial, boolean active) throws Exception {
+        long id = persistDish(initial);
+        Map<String, Object> expected = dishRow(id);
+        expected.put("active", active);
+        String owner = TestJwt.token("OWNER", 1L);
+        String body = "{\"active\":" + active + "}";
+
+        changeStatus(id, body, owner).andExpect(status().isNoContent()).andExpect(content().string(""));
+        assertEquals(expected, dishRow(id));
+        changeStatus(id, body, owner).andExpect(status().isNoContent()).andExpect(content().string(""));
+
+        assertEquals(expected, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldRejectForeignOwnerAndKeepStoredDish() throws Exception {
+        restaurantRepository.saveAndFlush(new RestaurantEntity(
+                null, "Other Restaurant", "00000077", "Other Street", "+573000000000",
+                "https://example.com/other.png", 2L));
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+
+        changeStatus(id, "{\"active\":true}", TestJwt.token("OWNER", 2L))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("You do not own this restaurant"));
+
+        assertEquals(before, dishRow(id));
+    }
+
+    @Test
+    void shouldReturnNotFoundWhenDishForStatusChangeDoesNotExist() throws Exception {
+        changeStatus(UNKNOWN_ID, "{\"active\":true}", TestJwt.token("OWNER", 1L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Dish not found"));
+
+        assertEquals(0L, dishRepository.count());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ADMIN, 403", "EMPLOYEE, 403", "CUSTOMER, 403", "ANONYMOUS, 401", "INVALID, 401"})
+    void shouldRejectUnauthorizedStatusRequestsWithoutWriting(String role, int code) throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+        String token = switch (role) {
+            case "ANONYMOUS" -> null;
+            case "INVALID" -> TestJwt.wrongKey();
+            default -> TestJwt.token(role, 1L);
+        };
+
+        changeStatus(id, "{\"active\":true}", token).andExpect(status().is(code));
+
+        assertEquals(before, dishRow(id));
+    }
+
+    @Test
+    void shouldRejectMixedStatusAndPricePayloadAndKeepStoredDish() throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> before = dishRow(id);
+
+        changeStatus(id, "{\"active\":true,\"price\":20000}", TestJwt.token("OWNER", 1L))
+                .andExpect(status().isBadRequest());
+        update(id, "{\"active\":true}").andExpect(status().isBadRequest());
+
+        assertEquals(before, dishRow(id));
+    }
+
+    @Test
+    void shouldKeepStatusPriceAndDescriptionAcrossConcurrentPatches() throws Exception {
+        long id = persistInactiveDish();
+        Map<String, Object> expected = dishRow(id);
+        expected.put("active", true);
+        expected.put("price", 20000);
+        expected.put("description", "Updated while enabling the dish");
+        CountDownLatch start = new CountDownLatch(1);
+        String owner = TestJwt.token("OWNER", 1L);
+
+        try (var requests = Executors.newVirtualThreadPerTaskExecutor()) {
+            var changeStatus = requests.submit(() -> {
+                start.await();
+                return changeStatus(id, "{\"active\":true}", owner).andReturn().getResponse().getStatus();
+            });
+            var changeDetails = requests.submit(() -> {
+                start.await();
+                return update(id, "{\"price\":20000,\"description\":\"Updated while enabling the dish\"}")
+                        .andReturn().getResponse().getStatus();
+            });
+
+            start.countDown();
+            assertEquals(204, changeStatus.get(30, TimeUnit.SECONDS));
+            assertEquals(204, changeDetails.get(30, TimeUnit.SECONDS));
+        }
+
+        assertEquals(expected, dishRow(id));
+        assertEquals(1L, dishRepository.count());
+    }
+
+    @Test
+    void shouldPublishStrictStatusRequestWithBothExamplesInOpenApi() throws Exception {
+        String operation = "$.paths['/dishes/{id}/status'].patch";
+        String examples = operation + ".requestBody.content['application/json'].examples";
+        String schema = "$.components.schemas.DishStatusRequestDto";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".security[0].bearerAuth").exists())
+                .andExpect(jsonPath(operation + ".responses['204']").exists())
+                .andExpect(jsonPath(operation + ".responses['400']").exists())
+                .andExpect(jsonPath(operation + ".responses['401']").exists())
+                .andExpect(jsonPath(operation + ".responses['403']").exists())
+                .andExpect(jsonPath(operation + ".responses['404']").exists())
+                .andExpect(jsonPath(examples + ".Disable.value.active").value(false))
+                .andExpect(jsonPath(examples + ".Enable.value.active").value(true))
+                .andExpect(jsonPath(schema + ".properties.active.type").value("boolean"))
+                .andExpect(jsonPath(schema + ".required[0]").value("active"))
+                .andExpect(jsonPath(schema + ".additionalProperties").value(false));
+    }
+
+    private ResultActions changeStatus(long id, String json, String token) throws Exception {
+        return mockMvc.perform(bearer(patch("/dishes/{id}/status", id), token)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
     private long persistInactiveDish() {
+        return persistDish(false);
+    }
+
+    private long persistDish(boolean active) {
         return dishRepository.saveAndFlush(new DishEntity(null, "Hamburger", 15000, "Classic hamburger",
                 "https://example.com/hamburger.png", restaurantRepository.findById(restaurantId).orElseThrow(),
-                categoryRepository.findById(categoryId).orElseThrow(), false)).getId();
+                categoryRepository.findById(categoryId).orElseThrow(), active)).getId();
     }
 
     private Map<String, Object> dishRow(long id) {

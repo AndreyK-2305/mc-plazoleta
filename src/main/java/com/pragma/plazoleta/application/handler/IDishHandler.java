@@ -10,6 +10,8 @@ public interface IDishHandler {
             Long ownerId
     );
 
+    void updateDishStatus(Long id, boolean active, Long ownerId);
+
     void updateDish(
             Long id,
             DishUpdateRequestDto request,
