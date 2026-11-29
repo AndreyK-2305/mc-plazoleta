@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -71,6 +72,24 @@ class DishJpaAdapterTest {
 
         assertEquals(Optional.empty(), adapter.findById(7L));
         verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldLoadDishesInOneBatchAndKeepInactiveResults() {
+        List<Long> dishIds = List.of(7L, 8L, 99L);
+        DishEntity inactiveEntity = new DishEntity(8L, "Inactive dish", 15000, "Description",
+                "https://example.com/inactive.png", restaurant, category, false);
+        Dish inactiveDish = new Dish("Inactive dish", 15000, "Description", "https://example.com/inactive.png", 31L, 42L);
+        inactiveDish.setId(8L);
+        inactiveDish.setActive(false);
+        when(dishRepository.findAllById(dishIds)).thenReturn(List.of(entity, inactiveEntity));
+        when(mapper.toDish(entity)).thenReturn(dish);
+        when(mapper.toDish(inactiveEntity)).thenReturn(inactiveDish);
+
+        assertEquals(List.of(dish, inactiveDish), adapter.findAllByIds(dishIds));
+
+        verify(dishRepository).findAllById(dishIds);
+        verifyNoMoreInteractions(dishRepository);
     }
 
     @Test
