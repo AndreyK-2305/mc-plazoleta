@@ -102,6 +102,7 @@ Obtain a token from the users service at `POST /auth/login`. In Swagger UI, choo
 | `PATCH /dishes/{id}` | 403 | Own restaurant | 403 | 403 | 401 |
 | `PATCH /dishes/{id}/status` | 403 | Own restaurant | 403 | 403 | 401 |
 | `POST /orders` | 403 | 403 | 403 | Allowed | 401 |
+| `GET /orders` | 403 | 403 | Allowed for associated restaurant | 403 | 401 |
 
 The application is stateless. Swagger UI and the OpenAPI document are public. Other routes are denied unless explicitly permitted. Missing or invalid tokens receive 401. An authenticated user without the required role or restaurant ownership receives 403.
 
@@ -402,6 +403,45 @@ A successful response returns `201 Created` with the committed order ID.
 | `409 Conflict` | A dish is inactive or the customer already has an active order in any restaurant. |
 
 Validation errors contain `message` and field-level `errors` when Bean Validation applies. A new order is allowed after the previous order reaches `CANCELLED` or `DELIVERED`. The initial event is recorded in the outbox as part of the same commit.
+
+## List orders by status
+
+Send `GET /orders?status=PENDING&page=0&size=10` with an EMPLOYEE JWT in `Authorization: Bearer <token>`. Plazoleta resolves the restaurant from the employee's stored association. The result includes unassigned orders and orders assigned to other employees of that restaurant. Only `status`, `page`, and `size` are bound as query parameters.
+
+| Parameter | Default | Allowed values |
+| --- | --- | --- |
+| `status` | Required | `PENDING`, `IN_PREPARATION`, `READY`, `DELIVERED`, `CANCELLED`. The value is case-sensitive. |
+| `page` | 0 | Integer from 0 to 2,147,483,647 |
+| `size` | 10 | Integer from 1 to 100 |
+
+```json
+{
+  "content": [
+    {
+      "id": 12,
+      "customerId": 61,
+      "restaurantId": 4,
+      "employeeId": null,
+      "createdAt": "2026-11-29T12:30:00.123456Z",
+      "status": "PENDING",
+      "items": [{"dishId": 5, "quantity": 2}, {"dishId": 8, "quantity": 1}]
+    }
+  ],
+  "page": 0,
+  "size": 10,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+Totals cover only the associated restaurant and selected status. Orders are sorted by `createdAt` and then `id`, ascending. MySQL pages the order headers first, then loads the items for the entire page ordered by `dishId`. Items are included even if their dish has since been disabled. Association lookup, pagination, and item retrieval share a read-only repeatable-read transaction.
+
+| Status | Meaning |
+| --- | --- |
+| `200 OK` | Page returned. A page past the end has `content: []` and retains the filtered totals. |
+| `400 Bad Request` | The status is missing or invalid, or the pagination parameters are invalid. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The caller lacks EMPLOYEE or has no restaurant association. |
 
 ## Order persistence
 
