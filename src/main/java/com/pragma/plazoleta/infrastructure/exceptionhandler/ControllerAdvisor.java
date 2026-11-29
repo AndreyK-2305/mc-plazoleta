@@ -108,4 +108,14 @@ public class ControllerAdvisor {
     public ResponseEntity<Map<String, String>> handleInvalidDishUpdate(InvalidDishUpdateException exception) {
         return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
+
+    @ExceptionHandler({InvalidOrderException.class, DishRestaurantMismatchException.class})
+    public ResponseEntity<Map<String, String>> handleInvalidOrder(DomainException exception) {
+        return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler({ActiveOrderAlreadyExistsException.class, InactiveDishException.class})
+    public ResponseEntity<Map<String, String>> handleOrderConflict(DomainException exception) {
+        return errorResponse(HttpStatus.CONFLICT, exception.getMessage());
+    }
 }
