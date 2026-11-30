@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 
@@ -31,7 +32,8 @@ class OrderHandlerTest {
     @Test
     void shouldDelegateAssignment() {
         handler.assignOrder(42L, 5L);
-        org.mockito.Mockito.verify(orderServicePort).assignOrder(42L, 5L);
+        verify(orderServicePort)
+                .assignOrder(42L, 5L);
     }
 
     private final List<OrderItemRequestDto> requestedItems = List.of(new OrderItemRequestDto(5L, 2));

@@ -110,7 +110,7 @@ class OrderCreationIntegrationTest {
 
         long orderId = expectCreated(request);
 
-        assertEquals(List.of("1", "2", "3"), jdbc.queryForList("""
+        assertEquals(List.of("1", "2", "3", "4"), jdbc.queryForList("""
                 SELECT version FROM flyway_schema_history WHERE type = 'SQL' AND success ORDER BY installed_rank
                 """, String.class));
         assertInitialOrder(orderId, CUSTOMER_ID, restaurantId, List.of(new OrderItem(dishId, 2), new OrderItem(secondDishId, 1)));
