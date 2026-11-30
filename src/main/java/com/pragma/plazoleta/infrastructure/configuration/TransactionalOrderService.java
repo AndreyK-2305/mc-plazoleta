@@ -8,6 +8,7 @@ import com.pragma.plazoleta.domain.model.PaginatedResult;
 import com.pragma.plazoleta.domain.usecase.OrderUseCase;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
 
 import java.util.List;
 
@@ -47,6 +48,21 @@ public class TransactionalOrderService implements IOrderServicePort {
         orderUseCase.markOrderAsReady(
                 orderId,
                 employeeId
+        );
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public DeliveryResult deliverOrder(
+            Long orderId,
+            Long employeeId,
+            String pin
+    ) {
+
+        return orderUseCase.deliverOrder(
+                orderId,
+                employeeId,
+                pin
         );
     }
 }

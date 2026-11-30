@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.security.MessageDigest;
 
 public class DeliveryPinAdapter implements IDeliveryPinPort {
 
@@ -74,6 +75,26 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
                     exception
             );
         }
+    }
+
+    @Override
+    public boolean matches(
+            Long orderId,
+            String pin,
+            String storedHash
+    ) {
+
+        if (storedHash == null
+                || !storedHash.matches("[0-9a-f]{64}")) {
+            return false;
+        }
+
+        String calculatedHash = hash(orderId, pin);
+
+        return MessageDigest.isEqual(
+                HexFormat.of().parseHex(calculatedHash),
+                HexFormat.of().parseHex(storedHash)
+        );
     }
 
     @Override

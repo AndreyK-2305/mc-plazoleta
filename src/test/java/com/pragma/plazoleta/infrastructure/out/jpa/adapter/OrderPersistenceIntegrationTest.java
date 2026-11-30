@@ -117,7 +117,7 @@ class OrderPersistenceIntegrationTest {
 
     @Test
     void shouldMigrateAnEmptyDatabaseAndExposeOnlyTheTransactionalEntryPoint() {
-        assertEquals(List.of("1", "2", "3", "4"), jdbc.queryForList("""
+        assertEquals(List.of("1", "2", "3", "4", "5", "6"), jdbc.queryForList("""
                 SELECT version FROM flyway_schema_history WHERE type = 'SQL' AND success ORDER BY installed_rank
                 """, String.class));
         assertTrue(AopUtils.isAopProxy(orderService));

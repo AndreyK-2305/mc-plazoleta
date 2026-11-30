@@ -5,5 +5,6 @@ public enum OrderNotificationStatus {
     PENDING,
     PROCESSING,
     SENT,
-    FAILED
+    FAILED,
+    CANCELLED
 }

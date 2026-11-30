@@ -462,6 +462,38 @@ class DeliveryPinAdapterTest {
         );
     }
 
+    @Test
+    void shouldMatchCorrectDeliveryPin() {
+
+        String hash = adapter.hash(ORDER_ID, PIN);
+
+        assertTrue(adapter.matches(ORDER_ID, PIN, hash));
+    }
+
+    @Test
+    void shouldRejectIncorrectDeliveryPin() {
+
+        String hash = adapter.hash(ORDER_ID, PIN);
+
+        assertFalse(adapter.matches(ORDER_ID, "123456", hash));
+    }
+
+    @Test
+    void shouldRejectPinFromDifferentOrder() {
+
+        String hash = adapter.hash(ORDER_ID, PIN);
+
+        assertFalse(adapter.matches(OTHER_ORDER_ID, PIN, hash));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "invalid-hash"})
+    void shouldRejectInvalidStoredHash(String hash) {
+
+        assertFalse(adapter.matches(ORDER_ID, PIN, hash));
+    }
+
     private static String createKey(String character) {
 
         return Base64.getEncoder()

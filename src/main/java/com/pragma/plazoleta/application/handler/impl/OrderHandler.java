@@ -10,6 +10,8 @@ import com.pragma.plazoleta.application.mapper.IOrderRequestMapper;
 import com.pragma.plazoleta.domain.api.IOrderServicePort;
 import com.pragma.plazoleta.domain.model.OrderItem;
 import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.application.dto.request.DeliverOrderRequestDto;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -49,6 +51,20 @@ public class OrderHandler implements IOrderHandler {
         orderServicePort.markOrderAsReady(
                 orderId,
                 employeeId
+        );
+    }
+
+    @Override
+    public DeliveryResult deliverOrder(
+            Long orderId,
+            Long employeeId,
+            DeliverOrderRequestDto request
+    ) {
+
+        return orderServicePort.deliverOrder(
+                orderId,
+                employeeId,
+                request.pin()
         );
     }
 }

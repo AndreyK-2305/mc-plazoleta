@@ -21,6 +21,12 @@ import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
 import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
 import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
+import com.pragma.plazoleta.domain.model.DeliveryPinState;
+import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+
+import java.time.Instant;
+import java.time.Duration;
 
 import java.time.Clock;
 import java.util.List;
@@ -36,6 +42,10 @@ public class OrderUseCase implements IOrderServicePort {
     private final IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort;
     private final Clock clock;
     private final IDeliveryPinPort deliveryPinPort;
+    private static final int MAX_PIN_ATTEMPTS = 5;
+
+    private static final Duration PIN_LOCK_DURATION =
+            Duration.ofMinutes(5);
 
     public OrderUseCase(
             IOrderPersistencePort orderPersistencePort,
@@ -172,6 +182,98 @@ public class OrderUseCase implements IOrderServicePort {
                 encryptedPin,
                 clock.instant()
         );
+    }
+
+    @Override
+    public DeliveryResult deliverOrder(
+            Long orderId,
+            Long employeeId,
+            String pin
+    ) {
+
+        if (orderId == null || orderId <= 0) {
+            throw new InvalidOrderException(
+                    "Order ID must be positive"
+            );
+        }
+
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderException(
+                    "Employee ID must be positive"
+            );
+        }
+
+        if (pin == null || !pin.matches("\\d{6}")) {
+            throw new InvalidOrderException(
+                    "Delivery PIN must contain six digits"
+            );
+        }
+
+        Long restaurantId = restaurantEmployeePersistencePort
+                .findRestaurantIdByEmployeeId(employeeId)
+                .orElseThrow(EmployeeRestaurantNotFoundException::new);
+
+        Order order = orderPersistencePort
+                .findByIdAndRestaurantIdForUpdate(
+                        orderId,
+                        restaurantId
+                )
+                .orElseThrow(OrderNotFoundException::new);
+
+        Order deliveredOrder = order.markAsDelivered(employeeId);
+
+        DeliveryPinState pinState =
+                orderPersistencePort.getDeliveryPinState(order);
+
+        if (pinState.hash() == null) {
+            throw new InvalidOrderStateException(
+                    "Order does not have a delivery PIN"
+            );
+        }
+
+        Instant now = clock.instant();
+
+        if (pinState.lockedUntil() != null
+                && now.isBefore(pinState.lockedUntil())) {
+
+            return DeliveryResult.TOO_MANY_ATTEMPTS;
+        }
+
+        int failedAttempts = pinState.lockedUntil() != null
+                ? 0
+                : pinState.failedAttempts();
+
+        if (!deliveryPinPort.matches(
+                orderId,
+                pin,
+                pinState.hash()
+        )) {
+
+            failedAttempts++;
+
+            boolean mustLock = failedAttempts >= MAX_PIN_ATTEMPTS;
+
+            Instant lockedUntil = mustLock
+                    ? now.plus(PIN_LOCK_DURATION)
+                    : null;
+
+            orderPersistencePort.saveDeliveryPinFailure(
+                    order,
+                    failedAttempts,
+                    lockedUntil
+            );
+
+            return mustLock
+                    ? DeliveryResult.TOO_MANY_ATTEMPTS
+                    : DeliveryResult.INVALID_PIN;
+        }
+
+        orderPersistencePort.saveDeliveredOrder(
+                deliveredOrder,
+                now
+        );
+
+        return DeliveryResult.DELIVERED;
     }
 
     private void validateDishes(Long restaurantId, List<OrderItem> items) {

@@ -481,7 +481,11 @@ The Spring `IOrderServicePort` proxy starts the transaction before the active-or
 
 ### Flyway migration and production baseline
 
-`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. `V4__order_delivery_pin_and_notifications.sql` adds the delivery PIN verifier and creates the durable order notification table. The application uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
+`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. `V4__order_delivery_pin_and_notifications.sql` adds the delivery PIN
+ `V5__delivery_pin_attempts.sql: Adds failed delivery PIN
+  attempts and temporary lock expiration.
+ `V6__cancelled_notification_status.sql: Adds the CANCELLED
+  notification status.verifier and creates the durable order notification table. The application uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
 
 For a populated HU 10 production schema without `flyway_schema_history`, stop writers, take a verified backup, and use a restore of that backup to rehearse the migration. Compare `SHOW CREATE TABLE` for `restaurants`, `categories`, `dishes`, and `restaurant_employees` against V1, including column types, foreign keys, indexes, and collations. Proceed only if the schemas match. Use a migration account and load `FLYWAY_URL`, `FLYWAY_USER`, and `FLYWAY_PASSWORD` from the deployment environment. From the project root, run Flyway CLI 11.7.2 with MySQL support.
 
@@ -529,6 +533,50 @@ The transition acquires a pessimistic lock and atomically commits the order stat
 A repeated or concurrent ready request cannot replace the existing PIN or create an additional notification.
 
 The order remains active until it reaches a terminal status.
+
+### Deliver an order
+
+PATCH /orders/{orderId}/deliver
+
+Requires an authenticated user with the EMPLOYEE role.
+
+Request body:
+
+{
+"pin": "038192"
+}
+
+The order must belong to the employee's restaurant,
+be assigned to the authenticated employee and be READY.
+
+The delivery PIN is verified using HMAC-SHA256 and
+constant-time comparison.
+
+Five consecutive failed attempts trigger a temporary
+five-minute lock.
+
+Successful delivery atomically:
+
+- Changes the order status from READY to DELIVERED.
+- Invalidates the delivery PIN.
+- Resets failed attempts and lock expiration.
+- Cancels outstanding notifications.
+- Registers an order status event in the outbox.
+- Releases the customer's active order restriction.
+
+Previously sent notifications retain their history.
+External SMS requests already in progress cannot be
+guaranteed to be cancelled.
+
+| Status | Description |
+|--------|-------------|
+| 204 | Order delivered successfully |
+| 400 | Invalid request or incorrect PIN |
+| 401 | Missing or invalid bearer token |
+| 403 | Employee not authorized |
+| 404 | Order not found |
+| 409 | Invalid order state |
+| 429 | Too many delivery PIN attempts |
 
 ### Delivery PIN security
 

@@ -5,6 +5,7 @@ import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderItem;
 import com.pragma.plazoleta.domain.model.OrderStatus;
 import com.pragma.plazoleta.domain.model.PaginatedResult;
+import com.pragma.plazoleta.domain.model.DeliveryPinState;
 import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.OrderEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.OrderOutboxEntity;
@@ -196,6 +197,80 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
         orderRepository.flush();
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public DeliveryPinState getDeliveryPinState(Order order) {
+
+        OrderEntity entity = getOrderForTransition(
+                order,
+                OrderStatus.READY
+        );
+
+        return new DeliveryPinState(
+                entity.getDeliveryPinHash(),
+                entity.getDeliveryPinFailedAttempts(),
+                entity.getDeliveryPinLockedUntil()
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveDeliveryPinFailure(
+            Order order,
+            int failedAttempts,
+            Instant lockedUntil
+    ) {
+
+        OrderEntity entity = getOrderForTransition(
+                order,
+                OrderStatus.READY
+        );
+
+        entity.registerDeliveryPinFailure(
+                failedAttempts,
+                lockedUntil
+        );
+
+        orderRepository.flush();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveDeliveredOrder(
+            Order order,
+            Instant occurredAt
+    ) {
+
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new InvalidOrderStateException(
+                    "Order must be delivered"
+            );
+        }
+
+        OrderEntity entity = getOrderForTransition(
+                order,
+                OrderStatus.READY
+        );
+
+        entity.applyTransition(
+                order.getEmployeeId(),
+                order.getStatus()
+        );
+
+        entity.clearDeliveryPin();
+        cancelOutstandingNotifications(order.getId());
+
+        entityManager.persist(
+                new OrderOutboxEntity(
+                        entity,
+                        OrderStatus.READY,
+                        occurredAt.truncatedTo(ChronoUnit.MICROS)
+                )
+        );
+
+        orderRepository.flush();
+    }
+
     private Page<OrderEntity> findWithLargeOffset(Long restaurantId, OrderStatus status, PageRequest request) {
         // JPA's setFirstResult takes an int. MySQL accepts the full offset.
         long total = orderRepository.countByRestaurantIdAndStatus(restaurantId, status);
@@ -250,5 +325,24 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
         }
 
         return entity;
+    }
+
+    private void cancelOutstandingNotifications(Long orderId) {
+
+        entityManager.createNativeQuery("""
+            UPDATE order_notifications
+            SET status = CASE
+                    WHEN status = 'FAILED' THEN 'FAILED'
+                    ELSE 'CANCELLED'
+                END,
+                encrypted_pin = NULL,
+                next_attempt_at = NULL,
+                lease_token = NULL,
+                lease_until = NULL
+            WHERE order_id = :orderId
+              AND status IN ('PENDING', 'PROCESSING', 'FAILED')
+            """)
+                .setParameter("orderId", orderId)
+                .executeUpdate();
     }
 }

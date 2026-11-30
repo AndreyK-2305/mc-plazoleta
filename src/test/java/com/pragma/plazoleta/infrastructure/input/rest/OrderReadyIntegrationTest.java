@@ -4,9 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pragma.plazoleta.domain.api.IOrderServicePort;
 import com.pragma.plazoleta.domain.model.OrderItem;
 import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 import com.pragma.plazoleta.domain.spi.ICustomerContactPort;
 import com.pragma.plazoleta.domain.spi.IMessagingServicePort;
 import com.pragma.plazoleta.support.TestJwt;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
+import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+import com.pragma.plazoleta.domain.spi.IOrderNotificationPersistencePort;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,10 +33,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import org.testcontainers.containers.MySQLContainer;
+import java.time.Instant;
 
 import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -82,6 +91,12 @@ class OrderReadyIntegrationTest {
 
     @Autowired
     private IOrderServicePort orderService;
+
+    @Autowired
+    private IDeliveryPinPort deliveryPinPort;
+
+    @Autowired
+    private IOrderNotificationPersistencePort notificationPersistencePort;
 
     @MockitoBean
     private ICustomerContactPort customerContactPort;
@@ -718,6 +733,347 @@ class OrderReadyIntegrationTest {
         );
     }
 
+    @Test
+    void shouldDeliverOrderAndInvalidatePin() throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        deliver(orderId, EMPLOYEE_ID, pin)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        assertEquals("DELIVERED", orderStatus(orderId));
+
+        assertNull(pinHash(orderId));
+
+        assertEquals(0, failedPinAttempts(orderId));
+
+        assertEquals(4L, eventCount(orderId));
+
+        assertEquals(
+                "CANCELLED",
+                jdbc.queryForObject("""
+                    SELECT status FROM order_notifications
+                    WHERE order_id = ?
+                    """, String.class, orderId)
+        );
+
+        assertNull(jdbc.queryForObject("""
+            SELECT encrypted_pin FROM order_notifications
+            WHERE order_id = ?
+            """, byte[].class, orderId));
+
+        verifyNoInteractions(customerContactPort, messagingServicePort);
+    }
+
+    @Test
+    void shouldPersistFailedAttemptsAndTemporarilyLockDelivery()
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String correctPin = getDeliveryPin(orderId);
+
+        String wrongPin = correctPin.equals("000000")
+                ? "111111"
+                : "000000";
+
+        for (int attempt = 1; attempt <= 4; attempt++) {
+
+            deliver(orderId, EMPLOYEE_ID, wrongPin)
+                    .andExpect(status().isBadRequest());
+
+            assertEquals(attempt, failedPinAttempts(orderId));
+            assertEquals("READY", orderStatus(orderId));
+        }
+
+        deliver(orderId, EMPLOYEE_ID, wrongPin)
+                .andExpect(status().isTooManyRequests());
+
+        assertEquals(5, failedPinAttempts(orderId));
+
+        deliver(orderId, EMPLOYEE_ID, correctPin)
+                .andExpect(status().isTooManyRequests());
+
+        assertEquals("READY", orderStatus(orderId));
+        assertEquals(3L, eventCount(orderId));
+        assertEquals(5, failedPinAttempts(orderId));
+
+        jdbc.update("""
+            UPDATE orders
+            SET delivery_pin_locked_until =
+                UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE
+            WHERE id = ?
+            """, orderId);
+
+        deliver(orderId, EMPLOYEE_ID, correctPin)
+                .andExpect(status().isNoContent());
+
+        assertEquals("DELIVERED", orderStatus(orderId));
+        assertEquals(0, failedPinAttempts(orderId));
+    }
+
+    @Test
+    void shouldRejectDeliveryByUnauthorizedEmployees()
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        deliver(orderId, COLLEAGUE_ID, pin)
+                .andExpect(status().isForbidden());
+
+        deliver(orderId, OTHER_EMPLOYEE_ID, pin)
+                .andExpect(status().isNotFound());
+
+        deliver(orderId, UNASSOCIATED_EMPLOYEE_ID, pin)
+                .andExpect(status().isForbidden());
+
+        assertEquals("READY", orderStatus(orderId));
+        assertEquals(0, failedPinAttempts(orderId));
+        assertEquals(3L, eventCount(orderId));
+    }
+
+    @Test
+    void shouldRejectDeliveryBeforeOrderIsReady()
+            throws Exception {
+
+        long orderId = createPreparingOrder();
+
+        deliver(orderId, EMPLOYEE_ID, "123456")
+                .andExpect(status().isConflict());
+
+        assertEquals("IN_PREPARATION", orderStatus(orderId));
+    }
+
+    @Test
+    void shouldRejectRepeatedDelivery()
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        deliver(orderId, EMPLOYEE_ID, pin)
+                .andExpect(status().isNoContent());
+
+        deliver(orderId, EMPLOYEE_ID, pin)
+                .andExpect(status().isConflict());
+
+        assertEquals("DELIVERED", orderStatus(orderId));
+        assertEquals(4L, eventCount(orderId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "OWNER", "CUSTOMER"})
+    void shouldRequireEmployeeRoleForDelivery(String role)
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        mockMvc.perform(
+                patch("/orders/{orderId}/deliver", orderId)
+                        .contentType("application/json")
+                        .content("""
+                            {"pin":"123456"}
+                            """)
+                        .header(
+                                "Authorization",
+                                bearer(role, EMPLOYEE_ID)
+                        )
+        ).andExpect(status().isForbidden());
+
+        assertEquals("READY", orderStatus(orderId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}",
+            "{\"pin\":null}",
+            "{\"pin\":123456}",
+            "{\"pin\":\"12345\"}",
+            "{\"pin\":\"abcdef\"}"
+    })
+    void shouldRejectInvalidDeliveryRequest(String body)
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        mockMvc.perform(
+                patch("/orders/{orderId}/deliver", orderId)
+                        .contentType("application/json")
+                        .content(body)
+                        .header(
+                                "Authorization",
+                                bearer("EMPLOYEE", EMPLOYEE_ID)
+                        )
+        ).andExpect(status().isBadRequest());
+
+        assertEquals("READY", orderStatus(orderId));
+        assertEquals(0, failedPinAttempts(orderId));
+    }
+
+    @Test
+    void shouldAllowNewOrderAfterDelivery()
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        deliver(orderId, EMPLOYEE_ID, pin)
+                .andExpect(status().isNoContent());
+
+        long newOrderId = createOrder();
+
+        assertNotEquals(orderId, newOrderId);
+        assertEquals("DELIVERED", orderStatus(orderId));
+        assertEquals("PENDING", orderStatus(newOrderId));
+    }
+
+    @Test
+    void shouldAllowOnlyOneConcurrentDelivery() throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        CyclicBarrier barrier = new CyclicBarrier(2);
+
+        Callable<Boolean> task = () -> {
+
+            barrier.await(10, TimeUnit.SECONDS);
+
+            try {
+
+                return orderService.deliverOrder(
+                        orderId,
+                        EMPLOYEE_ID,
+                        pin
+                ) == DeliveryResult.DELIVERED;
+
+            } catch (InvalidOrderStateException exception) {
+
+                return false;
+            }
+        };
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+
+            var first = executor.submit(task);
+            var second = executor.submit(task);
+
+            boolean firstResult = first.get(15, TimeUnit.SECONDS);
+            boolean secondResult = second.get(15, TimeUnit.SECONDS);
+
+            assertNotEquals(firstResult, secondResult);
+        }
+
+        assertEquals("DELIVERED", orderStatus(orderId));
+
+        assertEquals(4L, eventCount(orderId));
+
+        assertNull(pinHash(orderId));
+    }
+
+    @Test
+    void shouldPreventWorkerFromUpdatingCancelledNotification()
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        Instant now = Instant.now().plusSeconds(1);
+
+        var notification = notificationPersistencePort.claimNext(
+                now,
+                now.plusSeconds(90),
+                5
+        ).orElseThrow();
+
+        deliver(orderId, EMPLOYEE_ID, pin)
+                .andExpect(status().isNoContent());
+
+        assertFalse(
+                notificationPersistencePort.markSent(
+                        notification.notificationId(),
+                        notification.leaseToken(),
+                        "SM-test-message",
+                        now
+                )
+        );
+
+        assertFalse(
+                notificationPersistencePort.markFailed(
+                        notification.notificationId(),
+                        notification.leaseToken(),
+                        now.plusSeconds(30)
+                )
+        );
+
+        assertEquals(
+                "CANCELLED",
+                jdbc.queryForObject("""
+                    SELECT status FROM order_notifications
+                    WHERE order_id = ?
+                    """, String.class, orderId)
+        );
+    }
+
+    @Test
+    void shouldPreserveSentNotificationAfterDelivery()
+            throws Exception {
+
+        long orderId = createReadyOrder();
+
+        String pin = getDeliveryPin(orderId);
+
+        Instant now = Instant.now().plusSeconds(1);
+
+        var notification = notificationPersistencePort.claimNext(
+                now,
+                now.plusSeconds(90),
+                5
+        ).orElseThrow();
+
+        assertTrue(
+                notificationPersistencePort.markSent(
+                        notification.notificationId(),
+                        notification.leaseToken(),
+                        "SM-test-message",
+                        now
+                )
+        );
+
+        deliver(orderId, EMPLOYEE_ID, pin)
+                .andExpect(status().isNoContent());
+
+        assertEquals(
+                "SENT",
+                jdbc.queryForObject("""
+                    SELECT status FROM order_notifications
+                    WHERE order_id = ?
+                    """, String.class, orderId)
+        );
+
+        assertEquals(
+                "SM-test-message",
+                jdbc.queryForObject("""
+                    SELECT provider_message_id
+                    FROM order_notifications
+                    WHERE order_id = ?
+                    """, String.class, orderId)
+        );
+
+        assertEquals("DELIVERED", orderStatus(orderId));
+
+        assertNull(pinHash(orderId));
+    }
+
     // ==========================================
     // HELPERS
     // ==========================================
@@ -922,5 +1278,53 @@ class OrderReadyIntegrationTest {
                 WHERE name = ?
                   AND restaurant_id = ?
                 """, Long.class, name, restaurantId);
+    }
+
+    private long createReadyOrder() {
+
+        long orderId = createPreparingOrder();
+
+        orderService.markOrderAsReady(orderId, EMPLOYEE_ID);
+
+        return orderId;
+    }
+
+    private String getDeliveryPin(long orderId) {
+
+        byte[] encryptedPin = jdbc.queryForObject("""
+            SELECT encrypted_pin
+            FROM order_notifications
+            WHERE order_id = ?
+            """, byte[].class, orderId);
+
+        return deliveryPinPort.decrypt(orderId, encryptedPin);
+    }
+
+    private ResultActions deliver(
+            long orderId,
+            long employeeId,
+            String pin
+    ) throws Exception {
+
+        return mockMvc.perform(
+                patch("/orders/{orderId}/deliver", orderId)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(
+                                java.util.Map.of("pin", pin)
+                        ))
+                        .header(
+                                "Authorization",
+                                bearer("EMPLOYEE", employeeId)
+                        )
+        );
+    }
+
+    private int failedPinAttempts(long orderId) {
+
+        return jdbc.queryForObject("""
+            SELECT delivery_pin_failed_attempts
+            FROM orders
+            WHERE id = ?
+            """, Integer.class, orderId);
     }
 }
