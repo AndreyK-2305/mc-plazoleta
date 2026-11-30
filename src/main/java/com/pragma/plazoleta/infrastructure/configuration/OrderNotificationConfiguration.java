@@ -14,6 +14,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.time.Clock;
 
@@ -53,8 +54,28 @@ public class OrderNotificationConfiguration {
             havingValue = "true"
     )
     public OrderNotificationScheduler orderNotificationScheduler(
-            IOrderNotificationServicePort notificationServicePort
+            IOrderNotificationServicePort notificationServicePort,
+
+            @Value("${services.users.customer-contact-token:}")
+            String customerContactToken,
+
+            @Value("${services.messaging.internal-token:}")
+            String messagingServiceToken
     ) {
+
+        if (customerContactToken.isBlank()) {
+            throw new IllegalStateException(
+                    "Customer contact credential must be configured "
+                            + "when notifications are enabled"
+            );
+        }
+
+        if (messagingServiceToken.isBlank()) {
+            throw new IllegalStateException(
+                    "Messaging credential must be configured "
+                            + "when notifications are enabled"
+            );
+        }
 
         return new OrderNotificationScheduler(
                 notificationServicePort
