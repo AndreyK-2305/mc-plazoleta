@@ -62,6 +62,12 @@ public class OrderEntity {
     @Column(name = "delivery_pin_hash", length = 64)
     private String deliveryPinHash;
 
+    @Column(name = "delivery_pin_failed_attempts", nullable = false)
+    private int deliveryPinFailedAttempts;
+
+    @Column(name = "delivery_pin_locked_until")
+    private Instant deliveryPinLockedUntil;
+
     public OrderEntity(Long customerId, RestaurantEntity restaurant, Long employeeId, Instant createdAt,
                        OrderStatus status) {
         this.customerId = customerId;
@@ -89,5 +95,21 @@ public class OrderEntity {
 
     public void registerDeliveryPinHash(String deliveryPinHash) {
         this.deliveryPinHash = deliveryPinHash;
+    }
+
+    public void registerDeliveryPinFailure(
+            int failedAttempts,
+            Instant lockedUntil
+    ) {
+
+        this.deliveryPinFailedAttempts = failedAttempts;
+        this.deliveryPinLockedUntil = lockedUntil;
+    }
+
+    public void clearDeliveryPin() {
+
+        this.deliveryPinHash = null;
+        this.deliveryPinFailedAttempts = 0;
+        this.deliveryPinLockedUntil = null;
     }
 }

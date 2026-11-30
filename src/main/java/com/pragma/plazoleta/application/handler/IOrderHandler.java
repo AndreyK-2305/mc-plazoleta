@@ -5,6 +5,8 @@ import com.pragma.plazoleta.application.dto.response.OrderDetailResponseDto;
 import com.pragma.plazoleta.application.dto.response.OrderResponseDto;
 import com.pragma.plazoleta.application.dto.response.PaginatedResponseDto;
 import com.pragma.plazoleta.domain.model.OrderStatus;
+import com.pragma.plazoleta.application.dto.request.DeliverOrderRequestDto;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
 
 public interface IOrderHandler {
 
@@ -15,4 +17,10 @@ public interface IOrderHandler {
     void assignOrder(Long orderId, Long employeeId);
 
     void markOrderAsReady(Long orderId, Long employeeId);
+
+    DeliveryResult deliverOrder(
+            Long orderId,
+            Long employeeId,
+            DeliverOrderRequestDto request
+    );
 }

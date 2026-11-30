@@ -88,7 +88,8 @@ public class SecurityConfiguration {
                         .requestMatchers(
                                 HttpMethod.PATCH,
                                 "/orders/*/assign",
-                                "/orders/*/ready"
+                                "/orders/*/ready",
+                                "/orders/*/deliver"
                         )
                         .hasRole(EMPLOYEE_ROLE)
 

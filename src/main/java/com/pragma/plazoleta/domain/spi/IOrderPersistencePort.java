@@ -3,6 +3,7 @@ package com.pragma.plazoleta.domain.spi;
 import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderStatus;
 import com.pragma.plazoleta.domain.model.PaginatedResult;
+import com.pragma.plazoleta.domain.model.DeliveryPinState;
 import java.util.Optional;
 import java.time.Instant;
 
@@ -29,6 +30,19 @@ public interface IOrderPersistencePort {
             Order order,
             String deliveryPinHash,
             byte[] encryptedPin,
+            Instant occurredAt
+    );
+
+    DeliveryPinState getDeliveryPinState(Order order);
+
+    void saveDeliveryPinFailure(
+            Order order,
+            int failedAttempts,
+            Instant lockedUntil
+    );
+
+    void saveDeliveredOrder(
+            Order order,
             Instant occurredAt
     );
 

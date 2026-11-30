@@ -5,6 +5,8 @@ import com.pragma.plazoleta.application.dto.response.OrderDetailResponseDto;
 import com.pragma.plazoleta.application.dto.response.OrderResponseDto;
 import com.pragma.plazoleta.application.dto.response.PaginatedResponseDto;
 import com.pragma.plazoleta.application.handler.IOrderHandler;
+import com.pragma.plazoleta.application.dto.request.DeliverOrderRequestDto;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
 import com.pragma.plazoleta.domain.exception.InvalidOrderListingException;
 import com.pragma.plazoleta.domain.model.OrderStatus;
 import io.swagger.v3.oas.annotations.Operation;
@@ -237,5 +239,89 @@ public class OrderRestController {
         handler.markOrderAsReady(orderId, employeeId);
 
         return ResponseEntity.noContent().build();
+    }
+
+    @PatchMapping(
+            path = "/orders/{orderId}/deliver",
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
+    @Operation(
+            summary = "Deliver an order",
+            description = """
+                Requires EMPLOYEE. The order must belong to the
+                employee's restaurant, be assigned to the
+                authenticated employee and be READY.
+
+                A valid security PIN is required to deliver
+                the order.
+
+                Five failed attempts trigger a temporary
+                five-minute lock.
+                """
+    )
+    @ApiResponse(
+            responseCode = "204",
+            description = "Order delivered successfully",
+            content = @Content
+    )
+    @ApiResponse(
+            responseCode = "400",
+            description = "Invalid request or incorrect delivery PIN"
+    )
+    @ApiResponse(
+            responseCode = "401",
+            description = "Missing or invalid bearer token"
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "Employee role and order assignment required"
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = "Order not found in the employee's restaurant"
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = "Order is not ready for delivery"
+    )
+    @ApiResponse(
+            responseCode = "429",
+            description = "Too many failed delivery PIN attempts"
+    )
+    public ResponseEntity<?> deliverOrder(
+
+            @PathVariable("orderId") Long orderId,
+
+            @Valid @RequestBody DeliverOrderRequestDto request,
+
+            @Parameter(hidden = true)
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+
+        Long employeeId = Long.valueOf(jwt.getSubject());
+
+        DeliveryResult result = handler.deliverOrder(
+                orderId,
+                employeeId,
+                request
+        );
+
+        return switch (result) {
+
+            case DELIVERED ->
+                    ResponseEntity.noContent().build();
+
+            case INVALID_PIN ->
+                    ResponseEntity.badRequest().body(
+                            Map.of("message", "Invalid delivery PIN")
+                    );
+
+            case TOO_MANY_ATTEMPTS ->
+                    ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                            .body(Map.of(
+                                    "message",
+                                    "Too many delivery PIN attempts"
+                            ));
+        };
     }
 }

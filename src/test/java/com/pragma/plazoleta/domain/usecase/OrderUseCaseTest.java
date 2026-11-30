@@ -15,6 +15,11 @@ import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
+import com.pragma.plazoleta.domain.model.DeliveryResult;
+import com.pragma.plazoleta.domain.model.DeliveryPinState;
+import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +62,11 @@ class OrderUseCaseTest {
     private static final long RESTAURANT_ID = 2L;
     private static final long FIRST_DISH_ID = 7L;
     private static final long SECOND_DISH_ID = 8L;
+    private static final long DELIVERY_ORDER_ID = 100L;
+    private static final long DELIVERY_EMPLOYEE_ID = 3L;
+
+    private static final String DELIVERY_PIN = "038192";
+    private static final String DELIVERY_HASH = "a".repeat(64);
 
     private static final Instant CREATED_AT =
             Instant.parse("2026-11-29T15:30:00Z");
@@ -551,6 +561,206 @@ class OrderUseCaseTest {
         verifyNoMoreInteractions(orderPersistencePort);
     }
 
+    @Test
+    void shouldDeliverOrderWithCorrectPin() {
+
+        givenReadyOrderForDelivery(
+                new DeliveryPinState(DELIVERY_HASH, 0, null)
+        );
+
+        when(deliveryPinPort.matches(
+                DELIVERY_ORDER_ID,
+                DELIVERY_PIN,
+                DELIVERY_HASH
+        )).thenReturn(true);
+
+        assertEquals(
+                DeliveryResult.DELIVERED,
+                useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        DELIVERY_PIN
+                )
+        );
+
+        verify(orderPersistencePort).saveDeliveredOrder(
+                savedOrder.capture(),
+                org.mockito.ArgumentMatchers.eq(CREATED_AT)
+        );
+
+        assertEquals(
+                OrderStatus.DELIVERED,
+                savedOrder.getValue().getStatus()
+        );
+
+        verify(orderPersistencePort, never())
+                .saveDeliveryPinFailure(any(),
+                        org.mockito.ArgumentMatchers.anyInt(), any());
+    }
+
+    @Test
+    void shouldRegisterFailureWhenPinIsIncorrect() {
+
+        Order order = givenReadyOrderForDelivery(
+                new DeliveryPinState(DELIVERY_HASH, 0, null)
+        );
+
+        when(deliveryPinPort.matches(
+                DELIVERY_ORDER_ID,
+                DELIVERY_PIN,
+                DELIVERY_HASH
+        )).thenReturn(false);
+
+        assertEquals(
+                DeliveryResult.INVALID_PIN,
+                useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        DELIVERY_PIN
+                )
+        );
+
+        verify(orderPersistencePort)
+                .saveDeliveryPinFailure(order, 1, null);
+
+        verify(orderPersistencePort, never())
+                .saveDeliveredOrder(any(), any());
+    }
+
+    @Test
+    void shouldLockDeliveryAfterFifthFailedAttempt() {
+
+        Order order = givenReadyOrderForDelivery(
+                new DeliveryPinState(DELIVERY_HASH, 4, null)
+        );
+
+        when(deliveryPinPort.matches(
+                DELIVERY_ORDER_ID,
+                DELIVERY_PIN,
+                DELIVERY_HASH
+        )).thenReturn(false);
+
+        assertEquals(
+                DeliveryResult.TOO_MANY_ATTEMPTS,
+                useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        DELIVERY_PIN
+                )
+        );
+
+        verify(orderPersistencePort)
+                .saveDeliveryPinFailure(
+                        order,
+                        5,
+                        CREATED_AT.plusSeconds(300)
+                );
+
+        verify(orderPersistencePort, never())
+                .saveDeliveredOrder(any(), any());
+    }
+
+    @Test
+    void shouldRejectDeliveryWhilePinIsLocked() {
+
+        givenReadyOrderForDelivery(
+                new DeliveryPinState(
+                        DELIVERY_HASH,
+                        5,
+                        CREATED_AT.plusSeconds(60)
+                )
+        );
+
+        assertEquals(
+                DeliveryResult.TOO_MANY_ATTEMPTS,
+                useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        DELIVERY_PIN
+                )
+        );
+
+        verifyNoInteractions(deliveryPinPort);
+
+        verify(orderPersistencePort, never())
+                .saveDeliveredOrder(any(), any());
+    }
+
+    @Test
+    void shouldResetAttemptsAfterLockExpires() {
+
+        Order order = givenReadyOrderForDelivery(
+                new DeliveryPinState(
+                        DELIVERY_HASH,
+                        5,
+                        CREATED_AT.minusSeconds(1)
+                )
+        );
+
+        when(deliveryPinPort.matches(
+                DELIVERY_ORDER_ID,
+                DELIVERY_PIN,
+                DELIVERY_HASH
+        )).thenReturn(false);
+
+        assertEquals(
+                DeliveryResult.INVALID_PIN,
+                useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        DELIVERY_PIN
+                )
+        );
+
+        verify(orderPersistencePort)
+                .saveDeliveryPinFailure(order, 1, null);
+    }
+
+    @Test
+    void shouldRejectDeliveryWithoutRegisteredPin() {
+
+        givenReadyOrderForDelivery(
+                new DeliveryPinState(null, 0, null)
+        );
+
+        assertThrows(
+                InvalidOrderStateException.class,
+                () -> useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        DELIVERY_PIN
+                )
+        );
+
+        verifyNoInteractions(deliveryPinPort);
+
+        verify(orderPersistencePort, never())
+                .saveDeliveredOrder(any(), any());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {
+            "", "12345", "1234567", "abcdef"
+    })
+    void shouldRejectInvalidDeliveryPin(String pin) {
+
+        assertThrows(
+                InvalidOrderException.class,
+                () -> useCase.deliverOrder(
+                        DELIVERY_ORDER_ID,
+                        DELIVERY_EMPLOYEE_ID,
+                        pin
+                )
+        );
+
+        verifyNoInteractions(
+                orderPersistencePort,
+                restaurantEmployeePersistencePort,
+                deliveryPinPort
+        );
+    }
+
     private void givenExistingRestaurantAndNoActiveOrder() {
 
         when(orderPersistencePort
@@ -580,5 +790,36 @@ class OrderUseCaseTest {
         dish.setActive(active);
 
         return dish;
+    }
+
+    private Order givenReadyOrderForDelivery(
+            DeliveryPinState pinState
+    ) {
+
+        Order order = Order.restore(
+                DELIVERY_ORDER_ID,
+                CUSTOMER_ID,
+                RESTAURANT_ID,
+                DELIVERY_EMPLOYEE_ID,
+                CREATED_AT,
+                OrderStatus.READY,
+                ITEMS
+        );
+
+        when(restaurantEmployeePersistencePort
+                .findRestaurantIdByEmployeeId(DELIVERY_EMPLOYEE_ID))
+                .thenReturn(Optional.of(RESTAURANT_ID));
+
+        when(orderPersistencePort
+                .findByIdAndRestaurantIdForUpdate(
+                        DELIVERY_ORDER_ID,
+                        RESTAURANT_ID
+                ))
+                .thenReturn(Optional.of(order));
+
+        when(orderPersistencePort.getDeliveryPinState(order))
+                .thenReturn(pinState);
+
+        return order;
     }
 }

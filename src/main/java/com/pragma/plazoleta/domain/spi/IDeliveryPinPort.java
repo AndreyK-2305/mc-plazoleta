@@ -9,4 +9,6 @@ public interface IDeliveryPinPort {
     byte[] encrypt(Long orderId, String pin);
 
     String decrypt(Long orderId, byte[] encryptedPin);
+
+    boolean matches(Long orderId, String pin, String storedHash);
 }

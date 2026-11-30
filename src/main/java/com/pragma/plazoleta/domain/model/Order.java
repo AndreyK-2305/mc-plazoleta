@@ -127,6 +127,35 @@ public final class Order {
         );
     }
 
+    public Order markAsDelivered(Long employeeId) {
+
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderException(
+                    "Employee ID must be positive"
+            );
+        }
+
+        if (this.status != OrderStatus.READY) {
+            throw new InvalidOrderStateException(
+                    "Only ready orders can be delivered"
+            );
+        }
+
+        if (!employeeId.equals(this.employeeId)) {
+            throw new OrderEmployeeMismatchException();
+        }
+
+        return Order.restore(
+                this.id,
+                this.customerId,
+                this.restaurantId,
+                this.employeeId,
+                this.createdAt,
+                OrderStatus.DELIVERED,
+                this.items
+        );
+    }
+
     public Long getId() {
         return id;
     }
