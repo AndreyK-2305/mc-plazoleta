@@ -448,7 +448,9 @@ Totals cover only the associated restaurant and selected status. Orders are sort
 
 Send `PATCH /orders/12/assign` with an EMPLOYEE bearer token and no body. The employee must be associated with the order's restaurant. A pending order without an assigned employee is assigned to the authenticated employee and moves to `IN_PREPARATION`.
 
-The transaction holds a pessimistic lock on the order and commits the assignment and its outbox event together. Concurrent assignments cannot overwrite the winner. SMS delivery and event publication remain pending.
+The transaction holds a pessimistic lock on the order and commits the assignment and its outbox event together. Concurrent assignments cannot overwrite the winner. Assignment itself does not trigger SMS delivery.
+The notification is registered when the order moves to READY.
+Event publication remains pending..
 
 | Status | Meaning |
 | --- | --- |
@@ -471,7 +473,9 @@ The Spring `IOrderServicePort` proxy starts the transaction before the active-or
 
 ### Flyway migration and production baseline
 
-`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. The application uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
+`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. The application `V4__order_delivery_pin_and_notifications.sql` adds the
+delivery PIN verifier to orders and creates the durable
+order notification table.uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
 
 For a populated HU 10 production schema without `flyway_schema_history`, stop writers, take a verified backup, and use a restore of that backup to rehearse the migration. Compare `SHOW CREATE TABLE` for `restaurants`, `categories`, `dishes`, and `restaurant_employees` against V1, including column types, foreign keys, indexes, and collations. Proceed only if the schemas match. Use a migration account and load `FLYWAY_URL`, `FLYWAY_USER`, and `FLYWAY_PASSWORD` from the deployment environment. From the project root, run Flyway CLI 11.7.2 with MySQL support.
 
@@ -481,7 +485,7 @@ flyway '-locations=filesystem:src/main/resources/db/migration' migrate
 flyway '-locations=filesystem:src/main/resources/db/migration' validate
 ```
 
-Verify that the history shows version 1 as `BASELINE` and versions 2 and 3 as successful SQL migrations. Check that the legacy tables and their data were preserved before resuming writers. A fresh empty schema uses `migrate` directly and applies V1 as SQL.
+Verify that the history shows version 1 as `BASELINE` and versions 2, 3 and 4 as successful SQL migrations. Check that the legacy tables and their data were preserved before resuming writers. A fresh empty schema uses `migrate` directly and applies V1 as SQL.F
 
 ## Run tests and view coverage
 
@@ -490,7 +494,7 @@ Verify that the history shows version 1 as `BASELINE` and versions 2 and 3 as su
 .\gradlew.bat bootJar
 ```
 
-Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies duplicate handling, paginated projections, collation order and the fixed sort. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation, partial updates and status changes. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent.
+Integration tests require a running Docker engine. They use MySQL 8.4 containers with Spring Boot `@ServiceConnection`. The restaurant integration suite routes the real Feign client to a JDK HTTP server on a dynamic loopback port, resets restaurant data between cases, and verifies duplicate handling, paginated projections, collation order and the fixed sort. The dish integration suite uses MockMvc and a separate MySQL container to verify the catalog, database schema and foreign keys, and dish creation, partial updates and status changes. Both suites use the real Spring Security filters and JWT decoder with RSA keys generated in memory for tests. They run independently of the development MySQL instance and the real users service. The tests cover the HTTP contract with a simulated users service. The employee suite also verifies the committed association from a separate database connection during activation and exercises recovery from local and remote failures. Deployment with both live services and the deployed key remains a separate verification. Mockito is loaded as a Java agent. The order-ready test suite covers domain transitions, delivery PIN generation, HMAC and AES-GCM operations, HTTP contracts, internal credential isolation, notification processing, retry scheduling, lease recovery, concurrent claims, stale lease protection, and transactional rollback. MySQL integration tests verify the atomic persistence of the READY transition, outbox event, and notification record. Local HTTP servers exercise the real Feign clients without contacting external services. Test credentials and cryptographic keys are isolated from deployment secrets. No real SMS messages are sent during automated tests.
 
 The `test` task also generates these JaCoCo reports automatically:
 
@@ -499,3 +503,93 @@ The `test` task also generates these JaCoCo reports automatically:
 
 No coverage threshold is enforced in this phase.
 
+## Mark an order as ready
+
+Send `PATCH /orders/12/ready` with an EMPLOYEE bearer token and no request body.
+
+The employee must belong to the order's restaurant and be assigned to the order. Only orders in `IN_PREPARATION` can transition to `READY`.
+
+| Status | Meaning |
+| --- | --- |
+| `204 No Content` | The order is ready and its notification has been queued. |
+| `400 Bad Request` | The order ID is invalid. |
+| `401 Unauthorized` | The bearer token is missing or invalid. |
+| `403 Forbidden` | The caller lacks EMPLOYEE, has no restaurant association, or is not assigned to the order. |
+| `404 Not Found` | The order does not exist in the employee's restaurant. |
+| `409 Conflict` | The order is not in preparation. |
+
+The transition acquires a pessimistic lock and atomically commits the order status, the delivery PIN verifier, the order outbox event, and the notification record.
+
+A repeated or concurrent ready request cannot replace the existing PIN or create an additional notification.
+
+The order remains active until it reaches a terminal status.
+
+### Delivery PIN security
+
+Plazoleta generates a six-digit delivery PIN using `SecureRandom`. Leading zeros are preserved.
+
+The PIN verifier is calculated using HMAC-SHA256 with an independent secret key and the order ID as context. The PIN required by the asynchronous notification processor is temporarily encrypted using AES-256-GCM with a random IV and the order ID as additional authenticated data.
+
+Plaintext PINs are not persisted or exposed through public order endpoints. The encrypted PIN is removed from the notification record after the messaging service accepts the notification. The HMAC remains available for the subsequent delivery verification flow.
+
+The HMAC and encryption keys must be independent, Base64-encoded 32-byte secrets. They must be provided through the deployment environment and must not be committed to source control.
+
+### Asynchronous order notifications
+
+The `order_notifications` table stores one notification per order, independently of the order event outbox.
+
+Notification processing is disabled by default and can be enabled through `ORDER_NOTIFICATIONS_ENABLED`.
+
+The notification processor:
+
+1. Claims an eligible notification using a short database transaction and `FOR UPDATE SKIP LOCKED`.
+2. Assigns a unique lease token and increments the attempt counter.
+3. Decrypts the delivery PIN.
+4. Requests the customer's phone number from Users.
+5. Sends the notification request to Messaging.
+6. Records the accepted provider message ID or schedules a retry.
+
+External HTTP requests execute outside the database transaction.
+
+| Status | Meaning |
+| --- | --- |
+| `PENDING` | The notification is waiting for processing or retry. |
+| `PROCESSING` | A worker has claimed the notification. |
+| `SENT` | Messaging accepted the notification request. |
+| `FAILED` | Processing ended after a permanent failure or exhaustion of attempts. |
+
+The processor uses a 90-second lease and permits a maximum of five attempts. Retry delays follow exponential backoff: 30, 60, 120, and 240 seconds.
+
+Expired leases can be reclaimed. Lease tokens prevent previous workers from overwriting the current worker's database result after a notification has been reclaimed.
+
+Permanent failures and exhausted attempts are not retried automatically. Failed notification records retain their encrypted PIN.
+
+A successful ready request guarantees durable notification registration, not SMS delivery. The `SENT` status indicates provider acceptance and does not guarantee delivery to the customer's handset. Duplicate external submissions may occur if the provider accepts a request before a communication or persistence failure.
+
+### Internal service communication
+
+Plazoleta uses dedicated Feign clients to retrieve customer contact information and request order-ready messages.
+
+| Service | Endpoint |
+| --- | --- |
+| Users | `GET /internal/customers/{customerId}/contact` |
+| Messaging | `POST /internal/messages/order-ready` |
+
+Both integrations use dedicated internal credentials through the `X-Service-Token` header. These credentials are independent of employee provisioning credentials and public JWT authentication.
+
+The phone number is passed to Messaging without normalization. Messaging is responsible for preparing it for the SMS provider.
+
+### Notification configuration
+
+| Environment variable | Purpose |
+| --- | --- |
+| `DELIVERY_PIN_HMAC_KEY` | Base64-encoded HMAC key. Required. |
+| `DELIVERY_PIN_ENCRYPTION_KEY` | Base64-encoded AES encryption key. Required. |
+| `INTERNAL_CUSTOMER_CONTACT_TOKEN` | Internal credential shared with Users. |
+| `INTERNAL_MESSAGING_SERVICE_TOKEN` | Internal credential shared with Messaging. |
+| `MESSAGING_SERVICE_URL` | Messaging service URL. Defaults to `http://localhost:8086`. |
+| `ORDER_NOTIFICATIONS_ENABLED` | Enables the notification processor. Defaults to `false`. |
+
+The order-ready endpoint and durable notification processing infrastructure are implemented in Plazoleta. Deployment with the live Messaging service and SMS provider remains a separate integration step.
+
+Automatic key rotation and operational recovery of permanently failed notifications are not implemented in this phase.
