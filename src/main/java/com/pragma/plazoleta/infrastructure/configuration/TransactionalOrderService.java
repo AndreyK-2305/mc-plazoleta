@@ -65,4 +65,17 @@ public class TransactionalOrderService implements IOrderServicePort {
                 pin
         );
     }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void cancelOrder(
+            Long orderId,
+            Long customerId
+    ) {
+
+        orderUseCase.cancelOrder(
+                orderId,
+                customerId
+        );
+    }
 }

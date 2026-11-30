@@ -23,4 +23,6 @@ public interface IOrderServicePort {
             Long employeeId,
             String pin
     );
+
+    void cancelOrder(Long orderId, Long customerId);
 }

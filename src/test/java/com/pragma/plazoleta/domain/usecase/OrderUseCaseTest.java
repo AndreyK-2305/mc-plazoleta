@@ -54,6 +54,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import static org.mockito.ArgumentMatchers.eq;
 
 @ExtendWith(MockitoExtension.class)
 class OrderUseCaseTest {
@@ -759,6 +763,101 @@ class OrderUseCaseTest {
                 restaurantEmployeePersistencePort,
                 deliveryPinPort
         );
+    }
+
+    @Test
+    void shouldCancelPendingOrderAndPersistTransition() {
+
+        Order order = Order.restore(
+                100L, CUSTOMER_ID, RESTAURANT_ID, null,
+                CREATED_AT, OrderStatus.PENDING, ITEMS
+        );
+
+        when(orderPersistencePort
+                .findByIdAndCustomerIdForUpdate(100L, CUSTOMER_ID))
+                .thenReturn(Optional.of(order));
+
+        useCase.cancelOrder(100L, CUSTOMER_ID);
+
+        verify(orderPersistencePort).updateOrder(
+                savedOrder.capture(),
+                eq(OrderStatus.PENDING)
+        );
+
+        assertEquals(
+                OrderStatus.CANCELLED,
+                savedOrder.getValue().getStatus()
+        );
+
+        verifyNoInteractions(deliveryPinPort);
+    }
+
+    @Test
+    void shouldRejectCancellationWhenOrderIsNotFound() {
+
+        when(orderPersistencePort
+                .findByIdAndCustomerIdForUpdate(100L, CUSTOMER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                OrderNotFoundException.class,
+                () -> useCase.cancelOrder(100L, CUSTOMER_ID)
+        );
+
+        verify(orderPersistencePort, never())
+                .updateOrder(any(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = OrderStatus.class,
+            names = {"PENDING"},
+            mode = EnumSource.Mode.EXCLUDE
+    )
+    void shouldNotPersistCancellationFromInvalidState(OrderStatus status) {
+
+        Order order = Order.restore(
+                100L, CUSTOMER_ID, RESTAURANT_ID, 3L,
+                CREATED_AT, status, ITEMS
+        );
+
+        when(orderPersistencePort
+                .findByIdAndCustomerIdForUpdate(100L, CUSTOMER_ID))
+                .thenReturn(Optional.of(order));
+
+        assertThrows(
+                InvalidOrderStateException.class,
+                () -> useCase.cancelOrder(100L, CUSTOMER_ID)
+        );
+
+        verify(orderPersistencePort, never())
+                .updateOrder(any(), any());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, -1})
+    void shouldRejectCancellationWithInvalidOrderId(Long orderId) {
+
+        assertThrows(
+                InvalidOrderException.class,
+                () -> useCase.cancelOrder(orderId, CUSTOMER_ID)
+        );
+
+        verifyNoInteractions(orderPersistencePort);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, -1})
+    void shouldRejectCancellationWithInvalidCustomerId(Long customerId) {
+
+        assertThrows(
+                InvalidOrderException.class,
+                () -> useCase.cancelOrder(100L, customerId)
+        );
+
+        verifyNoInteractions(orderPersistencePort);
     }
 
     private void givenExistingRestaurantAndNoActiveOrder() {

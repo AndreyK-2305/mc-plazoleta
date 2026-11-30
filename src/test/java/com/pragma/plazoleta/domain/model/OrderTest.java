@@ -1,6 +1,7 @@
 package com.pragma.plazoleta.domain.model;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
 import com.pragma.plazoleta.domain.exception.OrderEmployeeMismatchException;
+import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
@@ -135,6 +136,80 @@ class OrderTest {
         assertThrows(
                 InvalidOrderException.class,
                 () -> order.markAsDelivered(employeeId)
+        );
+    }
+
+    @Test
+    void shouldCancelPendingOrder() {
+
+        Order order = Order.restore(
+                10L, 1L, 2L, null,
+                CREATED_AT, OrderStatus.PENDING, ITEMS
+        );
+
+        Order cancelled = order.cancel(1L);
+
+        assertEquals(OrderStatus.CANCELLED, cancelled.getStatus());
+        assertEquals(OrderStatus.PENDING, order.getStatus());
+        assertEquals(order.getId(), cancelled.getId());
+        assertEquals(order.getCustomerId(), cancelled.getCustomerId());
+        assertEquals(order.getItems(), cancelled.getItems());
+        assertNull(cancelled.getEmployeeId());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = OrderStatus.class,
+            names = {"PENDING"},
+            mode = EnumSource.Mode.EXCLUDE
+    )
+    void shouldRejectCancellationFromInvalidState(OrderStatus status) {
+
+        Order order = Order.restore(
+                10L, 1L, 2L, 3L,
+                CREATED_AT, status, ITEMS
+        );
+
+        var exception = assertThrows(
+                InvalidOrderStateException.class,
+                () -> order.cancel(1L)
+        );
+
+        assertEquals(
+                "Lo sentimos, tu pedido ya está en preparación y no puede cancelarse",
+                exception.getMessage()
+        );
+
+        assertEquals(status, order.getStatus());
+    }
+
+    @Test
+    void shouldRejectCancellationByAnotherCustomer() {
+
+        Order order = Order.restore(
+                10L, 1L, 2L, null,
+                CREATED_AT, OrderStatus.PENDING, ITEMS
+        );
+
+        assertThrows(
+                OrderNotFoundException.class,
+                () -> order.cancel(99L)
+        );
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, -1})
+    void shouldRejectCancellationWithInvalidCustomerId(Long customerId) {
+
+        Order order = Order.restore(
+                10L, 1L, 2L, null,
+                CREATED_AT, OrderStatus.PENDING, ITEMS
+        );
+
+        assertThrows(
+                InvalidOrderException.class,
+                () -> order.cancel(customerId)
         );
     }
 }

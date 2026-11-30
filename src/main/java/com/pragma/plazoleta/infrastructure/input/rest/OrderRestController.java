@@ -44,6 +44,8 @@ public class OrderRestController {
 
     private final IOrderHandler handler;
 
+    private static final String MESSAGE_KEY = "message";
+
     @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Create an order",
             description = "Requires CUSTOMER. Include distinct active dishes from one restaurant and positive integer "
@@ -288,7 +290,7 @@ public class OrderRestController {
             responseCode = "429",
             description = "Too many failed delivery PIN attempts"
     )
-    public ResponseEntity<?> deliverOrder(
+    public ResponseEntity<Map<String, String>> deliverOrder(
 
             @PathVariable("orderId") Long orderId,
 
@@ -323,5 +325,67 @@ public class OrderRestController {
                                     "Too many delivery PIN attempts"
                             ));
         };
+    }
+
+    @PatchMapping("/orders/{orderId}/cancel")
+    @Operation(
+            summary = "Cancel an order",
+            description = """
+                Requires CUSTOMER. Only the customer who
+                created the order can cancel it.
+
+                Only orders in PENDING status can be cancelled.
+
+                Successful cancellation changes the order
+                status to CANCELLED and allows the customer
+                to create a new order.
+                """
+    )
+    @ApiResponse(
+            responseCode = "204",
+            description = "Order cancelled successfully",
+            content = @Content
+    )
+    @ApiResponse(
+            responseCode = "400",
+            description = "Invalid order ID"
+    )
+    @ApiResponse(
+            responseCode = "401",
+            description = "Missing or invalid bearer token"
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "Customer role required"
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = "Order not found for the authenticated customer"
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = "Order is no longer pending"
+    )
+    public ResponseEntity<Void> cancelOrder(
+
+            @Parameter(
+                    description = "Order ID",
+                    schema = @Schema(
+                            type = "integer",
+                            format = "int64",
+                            minimum = "1"
+                    )
+            )
+            @PathVariable("orderId") Long orderId,
+
+            @Parameter(hidden = true)
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+
+        Long customerId = Long.valueOf(jwt.getSubject());
+
+        handler.cancelOrder(orderId, customerId);
+
+        return ResponseEntity.noContent().build();
     }
 }

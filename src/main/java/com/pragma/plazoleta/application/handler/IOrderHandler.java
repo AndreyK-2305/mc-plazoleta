@@ -23,4 +23,6 @@ public interface IOrderHandler {
             Long employeeId,
             DeliverOrderRequestDto request
     );
+
+    void cancelOrder(Long orderId, Long customerId);
 }

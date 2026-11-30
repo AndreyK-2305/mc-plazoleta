@@ -56,4 +56,15 @@ public interface IOrderRepository extends JpaRepository<OrderEntity, Long> {
             @Param("orderId") Long orderId,
             @Param("restaurantId") Long restaurantId
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT o FROM OrderEntity o
+        WHERE o.id = :orderId
+        AND o.customerId = :customerId
+        """)
+    Optional<OrderEntity> findByIdAndCustomerIdForUpdate(
+            @Param("orderId") Long orderId,
+            @Param("customerId") Long customerId
+    );
 }

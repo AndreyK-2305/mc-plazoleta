@@ -67,4 +67,16 @@ public class OrderHandler implements IOrderHandler {
                 request.pin()
         );
     }
+
+    @Override
+    public void cancelOrder(
+            Long orderId,
+            Long customerId
+    ) {
+
+        orderServicePort.cancelOrder(
+                orderId,
+                customerId
+        );
+    }
 }

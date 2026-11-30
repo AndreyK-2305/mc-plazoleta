@@ -89,7 +89,7 @@ $env:DELIVERY_PIN_ENCRYPTION_KEY = ((Get-Content .env |
 
 The application listens on port `8085`. Spring Boot reads `DB_PASSWORD` from the process environment. To use a different database, set `DB_URL` and `DB_USERNAME` in that environment.
 
-On an empty schema, startup runs Flyway migrations `V1` through `V4`, then Hibernate validates the result. Point the application at an empty development schema for a fresh local installation. Keep a legacy schema intact if you need its data.
+On an empty schema, startup runs Flyway migrations `V1` through `V6`, then Hibernate validates the result. Point the application at an empty development schema for a fresh local installation. Keep a legacy schema intact if you need its data.
 
 Restaurant creation requires the users service. Set `USERS_SERVICE_URL` to its base URL if it differs from the default, `http://localhost:8084`. Plazoleta calls `GET /users/{id}/role` with a 3-second connection timeout and a 5-second read timeout. The users client disables redirects and uses Spring Cloud OpenFeign's default retry policy, which performs no Feign retries.
 
@@ -481,12 +481,18 @@ The Spring `IOrderServicePort` proxy starts the transaction before the active-or
 
 ### Flyway migration and production baseline
 
-`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. `V4__order_delivery_pin_and_notifications.sql` adds the delivery PIN
- `V5__delivery_pin_attempts.sql: Adds failed delivery PIN
-  attempts and temporary lock expiration.
- `V6__cancelled_notification_status.sql: Adds the CANCELLED
-  notification status.verifier and creates the durable order notification table. The application uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
+- `V1__plazoleta_schema.sql`: Initial restaurant schema.
+- `V2__orders_schema.sql`: Orders and order items.
+- `V3__order_outbox.sql`: Transactional order outbox.
+- `V4__order_delivery_pin_and_notifications.sql`: Delivery PIN
+  verifier and durable SMS notifications.
+- `V5__delivery_pin_attempts.sql`: Failed PIN attempts and
+  temporary lock expiration.
+- `V6__cancelled_notification_status.sql`: Cancelled
+  notification status.
 
+The application uses `ddl-auto: validate` and Flyway's
+automatic baseline is disabled.
 For a populated HU 10 production schema without `flyway_schema_history`, stop writers, take a verified backup, and use a restore of that backup to rehearse the migration. Compare `SHOW CREATE TABLE` for `restaurants`, `categories`, `dishes`, and `restaurant_employees` against V1, including column types, foreign keys, indexes, and collations. Proceed only if the schemas match. Use a migration account and load `FLYWAY_URL`, `FLYWAY_USER`, and `FLYWAY_PASSWORD` from the deployment environment. From the project root, run Flyway CLI 11.7.2 with MySQL support.
 
 ```powershell
@@ -577,6 +583,43 @@ guaranteed to be cancelled.
 | 404 | Order not found |
 | 409 | Invalid order state |
 | 429 | Too many delivery PIN attempts |
+
+
+### Cancel an order
+
+`PATCH /orders/{orderId}/cancel`
+
+Requires an authenticated user with the CUSTOMER role.
+No request body is required.
+
+Only the customer who created the order can cancel it,
+and only while its status is PENDING.
+
+Successful cancellation atomically:
+
+- Changes the order status to CANCELLED.
+- Registers the transition in the transactional outbox.
+- Releases the customer's active order restriction.
+
+Concurrent assignment and cancellation are protected
+by pessimistic locking. Only one transition can succeed.
+
+| Status | Description |
+|--------|-------------|
+| 204 | Order cancelled successfully |
+| 400 | Invalid order ID |
+| 401 | Missing or invalid bearer token |
+| 403 | Customer role required |
+| 404 | Order not found for the authenticated customer |
+| 409 | Order is no longer pending |
+
+When cancellation is not allowed, the response is:
+
+```json
+{
+    "message": "Lo sentimos, tu pedido ya está en preparación y no puede cancelarse"
+}
+```
 
 ### Delivery PIN security
 

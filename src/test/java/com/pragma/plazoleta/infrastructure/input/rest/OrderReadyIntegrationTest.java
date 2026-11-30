@@ -110,6 +110,20 @@ class OrderReadyIntegrationTest {
 
     private long dishId;
 
+    private ResultActions cancel(
+            long orderId,
+            long customerId
+    ) throws Exception {
+
+        return mockMvc.perform(
+                patch("/orders/{orderId}/cancel", orderId)
+                        .header(
+                                "Authorization",
+                                bearer("CUSTOMER", customerId)
+                        )
+        );
+    }
+
     @BeforeEach
     void prepareFixtures() {
 
@@ -1072,6 +1086,180 @@ class OrderReadyIntegrationTest {
         assertEquals("DELIVERED", orderStatus(orderId));
 
         assertNull(pinHash(orderId));
+    }
+
+    @Test
+    void shouldCancelPendingOrderAndRegisterOutboxEvent()
+            throws Exception {
+
+        long orderId = createOrder();
+
+        cancel(orderId, CUSTOMER_ID)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        assertEquals("CANCELLED", orderStatus(orderId));
+        assertNull(assignedEmployee(orderId));
+        assertNull(pinHash(orderId));
+
+        assertEquals(2L, eventCount(orderId));
+        assertEquals(0L, notificationCount(orderId));
+
+        assertEquals(1L, count("""
+            SELECT COUNT(*)
+            FROM order_outbox
+            WHERE order_id = ?
+              AND previous_status = 'PENDING'
+              AND new_status = 'CANCELLED'
+            """, orderId));
+
+        verifyNoInteractions(
+                customerContactPort,
+                messagingServicePort
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = OrderStatus.class,
+            names = {"PENDING"},
+            mode = EnumSource.Mode.EXCLUDE
+    )
+    void shouldRejectCancellationOutsidePendingState(
+            OrderStatus orderState
+    ) throws Exception {
+
+        long orderId = createOrder();
+
+        jdbc.update("""
+            UPDATE orders
+            SET status = ?
+            WHERE id = ?
+            """, orderState.name(), orderId);
+
+        cancel(orderId, CUSTOMER_ID)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(
+                        "Lo sentimos, tu pedido ya está en preparación y no puede cancelarse"
+                ));
+
+        assertEquals(orderState.name(), orderStatus(orderId));
+        assertEquals(1L, eventCount(orderId));
+    }
+
+    @Test
+    void shouldRejectCancellationByAnotherCustomer()
+            throws Exception {
+
+        long orderId = createOrder();
+
+        cancel(orderId, CUSTOMER_ID + 1)
+                .andExpect(status().isNotFound());
+
+        assertEquals("PENDING", orderStatus(orderId));
+        assertEquals(1L, eventCount(orderId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "OWNER", "EMPLOYEE"})
+    void shouldRequireCustomerRoleForCancellation(String role)
+            throws Exception {
+
+        long orderId = createOrder();
+
+        mockMvc.perform(
+                patch("/orders/{orderId}/cancel", orderId)
+                        .header(
+                                "Authorization",
+                                bearer(role, CUSTOMER_ID)
+                        )
+        ).andExpect(status().isForbidden());
+
+        assertEquals("PENDING", orderStatus(orderId));
+    }
+
+    @Test
+    void shouldRejectCancellationWithoutAuthentication()
+            throws Exception {
+
+        long orderId = createOrder();
+
+        mockMvc.perform(
+                patch("/orders/{orderId}/cancel", orderId)
+        ).andExpect(status().isUnauthorized());
+
+        assertEquals("PENDING", orderStatus(orderId));
+    }
+
+    @Test
+    void shouldAllowNewOrderAfterCancellation()
+            throws Exception {
+
+        long orderId = createOrder();
+
+        cancel(orderId, CUSTOMER_ID)
+                .andExpect(status().isNoContent());
+
+        long newOrderId = createOrder();
+
+        assertNotEquals(orderId, newOrderId);
+        assertEquals("CANCELLED", orderStatus(orderId));
+        assertEquals("PENDING", orderStatus(newOrderId));
+    }
+
+    @Test
+    void shouldAllowOnlyOneConcurrentCancellationOrAssignment()
+            throws Exception {
+
+        long orderId = createOrder();
+
+        CyclicBarrier barrier = new CyclicBarrier(2);
+
+        Callable<Boolean> cancelTask = () -> {
+
+            barrier.await(10, TimeUnit.SECONDS);
+
+            try {
+                orderService.cancelOrder(orderId, CUSTOMER_ID);
+                return true;
+            } catch (InvalidOrderStateException exception) {
+                return false;
+            }
+        };
+
+        Callable<Boolean> assignTask = () -> {
+
+            barrier.await(10, TimeUnit.SECONDS);
+
+            try {
+                orderService.assignOrder(orderId, EMPLOYEE_ID);
+                return true;
+            } catch (InvalidOrderStateException exception) {
+                return false;
+            }
+        };
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+
+            var cancellation = executor.submit(cancelTask);
+            var assignment = executor.submit(assignTask);
+
+            boolean cancelled = cancellation.get(15, TimeUnit.SECONDS);
+            boolean assigned = assignment.get(15, TimeUnit.SECONDS);
+
+            assertNotEquals(cancelled, assigned);
+
+            if (cancelled) {
+                assertEquals("CANCELLED", orderStatus(orderId));
+                assertNull(assignedEmployee(orderId));
+            } else {
+                assertEquals("IN_PREPARATION", orderStatus(orderId));
+                assertEquals(EMPLOYEE_ID, assignedEmployee(orderId));
+            }
+        }
+
+        assertEquals(2L, eventCount(orderId));
+        assertEquals(0L, notificationCount(orderId));
     }
 
     // ==========================================

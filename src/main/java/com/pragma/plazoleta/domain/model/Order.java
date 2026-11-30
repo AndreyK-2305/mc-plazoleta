@@ -3,6 +3,7 @@ package com.pragma.plazoleta.domain.model;
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
 import com.pragma.plazoleta.domain.exception.OrderEmployeeMismatchException;
+import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -152,6 +153,35 @@ public final class Order {
                 this.employeeId,
                 this.createdAt,
                 OrderStatus.DELIVERED,
+                this.items
+        );
+    }
+
+    public Order cancel(Long customerId) {
+
+        if (customerId == null || customerId <= 0) {
+            throw new InvalidOrderException(
+                    "Customer ID must be positive"
+            );
+        }
+
+        if (!customerId.equals(this.customerId)) {
+            throw new OrderNotFoundException();
+        }
+
+        if (this.status != OrderStatus.PENDING) {
+            throw new InvalidOrderStateException(
+                    "Lo sentimos, tu pedido ya está en preparación y no puede cancelarse"
+            );
+        }
+
+        return Order.restore(
+                this.id,
+                this.customerId,
+                this.restaurantId,
+                this.employeeId,
+                this.createdAt,
+                OrderStatus.CANCELLED,
                 this.items
         );
     }
