@@ -572,6 +572,10 @@ Permanent failures and exhausted attempts are not retried automatically. Failed 
 
 A successful ready request guarantees durable notification registration, not SMS delivery. The `SENT` status indicates provider acceptance and does not guarantee delivery to the customer's handset. Duplicate external submissions may occur if the provider accepts a request before a communication or persistence failure.
 
+When notification processing is enabled, both internal
+service credentials must be configured. The application
+fails to start if either credential is missing or blank.
+
 ### Internal service communication
 
 Plazoleta uses dedicated Feign clients to retrieve customer contact information and request order-ready messages.
