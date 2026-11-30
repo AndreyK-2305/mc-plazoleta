@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+import com.pragma.plazoleta.infrastructure.out.jpa.entity.OrderNotificationEntity;
 
 import java.util.Optional;
 import java.time.Instant;
@@ -116,20 +117,10 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
             OrderStatus previousStatus
     ) {
 
-        OrderEntity entity = orderRepository
-                .findById(order.getId())
-                .orElseThrow(OrderNotFoundException::new);
-
-        if (!order.getRestaurantId().equals(
-                entity.getRestaurant().getId())) {
-            throw new OrderNotFoundException();
-        }
-
-        if (entity.getStatus() != previousStatus) {
-            throw new InvalidOrderStateException(
-                    "Order state has changed"
-            );
-        }
+        OrderEntity entity = getOrderForTransition(
+                order,
+                previousStatus
+        );
 
         entity.applyTransition(
                 order.getEmployeeId(),
@@ -144,6 +135,61 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
                         entity,
                         previousStatus,
                         occurredAt
+                )
+        );
+
+        orderRepository.flush();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveReadyOrder(
+            Order order,
+            String deliveryPinHash,
+            byte[] encryptedPin,
+            Instant occurredAt
+    ) {
+
+        if (order.getStatus() != OrderStatus.READY) {
+            throw new InvalidOrderStateException(
+                    "Order must be ready"
+            );
+        }
+
+        OrderEntity entity = getOrderForTransition(
+                order,
+                OrderStatus.IN_PREPARATION
+        );
+
+        if (entity.getDeliveryPinHash() != null) {
+            throw new InvalidOrderStateException(
+                    "Order already has a delivery PIN"
+            );
+        }
+
+        Instant transitionTime = occurredAt
+                .truncatedTo(ChronoUnit.MICROS);
+
+        entity.applyTransition(
+                order.getEmployeeId(),
+                order.getStatus()
+        );
+
+        entity.registerDeliveryPinHash(deliveryPinHash);
+
+        entityManager.persist(
+                new OrderOutboxEntity(
+                        entity,
+                        OrderStatus.IN_PREPARATION,
+                        transitionTime
+                )
+        );
+
+        entityManager.persist(
+                new OrderNotificationEntity(
+                        entity,
+                        encryptedPin,
+                        transitionTime
                 )
         );
 
@@ -180,5 +226,29 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
             }
         }
         return false;
+    }
+
+    private OrderEntity getOrderForTransition(
+            Order order,
+            OrderStatus previousStatus
+    ) {
+
+        OrderEntity entity = orderRepository
+                .findById(order.getId())
+                .orElseThrow(OrderNotFoundException::new);
+
+        if (!order.getRestaurantId().equals(
+                entity.getRestaurant().getId()
+        )) {
+            throw new OrderNotFoundException();
+        }
+
+        if (entity.getStatus() != previousStatus) {
+            throw new InvalidOrderStateException(
+                    "Order state has changed"
+            );
+        }
+
+        return entity;
     }
 }

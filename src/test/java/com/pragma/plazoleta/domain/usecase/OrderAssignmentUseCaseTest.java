@@ -24,11 +24,22 @@ class OrderAssignmentUseCaseTest {
     @Mock IRestaurantPersistencePort restaurants;
     @Mock IDishPersistencePort dishes;
     @Mock IRestaurantEmployeePersistencePort employees;
+    @Mock
+    private IDeliveryPinPort deliveryPinPort;
     OrderUseCase useCase;
     final Order pending = Order.restore(1L, 2L, 3L, null, Instant.EPOCH, OrderStatus.PENDING, List.of(new OrderItem(4L, 2)));
 
-    @BeforeEach void setup() { useCase = new OrderUseCase(orders, restaurants, dishes, employees, Clock.systemUTC()); }
-
+    @BeforeEach
+    void setup() {
+        useCase = new OrderUseCase(
+                orders,
+                restaurants,
+                dishes,
+                employees,
+                Clock.systemUTC(),
+                deliveryPinPort
+        );
+    }
     @Test void shouldAssignUsingTheEmployeesRestaurant() {
         when(employees.findRestaurantIdByEmployeeId(5L)).thenReturn(Optional.of(3L));
         when(orders.findByIdAndRestaurantIdForUpdate(1L, 3L)).thenReturn(Optional.of(pending));

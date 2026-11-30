@@ -2,12 +2,14 @@ package com.pragma.plazoleta.domain.model;
 
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+import com.pragma.plazoleta.domain.exception.OrderEmployeeMismatchException;
 
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+
 
 public final class Order {
 
@@ -92,6 +94,35 @@ public final class Order {
                 employeeId,
                 this.createdAt,
                 OrderStatus.IN_PREPARATION,
+                this.items
+        );
+    }
+
+    public Order markAsReady(Long employeeId) {
+
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderException(
+                    "Employee ID must be positive"
+            );
+        }
+
+        if (this.status != OrderStatus.IN_PREPARATION) {
+            throw new InvalidOrderStateException(
+                    "Only orders in preparation can be marked as ready"
+            );
+        }
+
+        if (!employeeId.equals(this.employeeId)) {
+            throw new OrderEmployeeMismatchException();
+        }
+
+        return Order.restore(
+                this.id,
+                this.customerId,
+                this.restaurantId,
+                this.employeeId,
+                this.createdAt,
+                OrderStatus.READY,
                 this.items
         );
     }

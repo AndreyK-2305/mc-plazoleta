@@ -36,4 +36,17 @@ public class TransactionalOrderService implements IOrderServicePort {
     public void assignOrder(Long orderId, Long employeeId) {
         orderUseCase.assignOrder(orderId, employeeId);
     }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void markOrderAsReady(
+            Long orderId,
+            Long employeeId
+    ) {
+
+        orderUseCase.markOrderAsReady(
+                orderId,
+                employeeId
+        );
+    }
 }

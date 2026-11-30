@@ -10,6 +10,7 @@ import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
 import com.pragma.plazoleta.domain.spi.IOrderPersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
+import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,14 +38,21 @@ class OrderListingUseCaseTest {
     @Mock private IRestaurantPersistencePort restaurants;
     @Mock private IDishPersistencePort dishes;
     @Mock private IRestaurantEmployeePersistencePort associations;
+    @Mock private IDeliveryPinPort deliveryPinPort;
 
     private OrderUseCase useCase;
 
     @BeforeEach
     void setUp() {
-        useCase = new OrderUseCase(orders, restaurants, dishes, associations, Clock.systemUTC());
+        useCase = new OrderUseCase(
+                orders,
+                restaurants,
+                dishes,
+                associations,
+                Clock.systemUTC(),
+                deliveryPinPort
+        );
     }
-
     @Test
     void shouldQueryOrdersUsingTheAssociatedRestaurant() {
         PaginatedResult<Order> expected = new PaginatedResult<>(List.of(), Integer.MAX_VALUE, 100, 2, 1);

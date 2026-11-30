@@ -85,7 +85,11 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/orders")
                         .hasRole(EMPLOYEE_ROLE)
 
-                        .requestMatchers(HttpMethod.PATCH, "/orders/*/assign")
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/orders/*/assign",
+                                "/orders/*/ready"
+                        )
                         .hasRole(EMPLOYEE_ROLE)
 
                         .anyRequest().denyAll()

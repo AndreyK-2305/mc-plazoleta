@@ -58,6 +58,10 @@ public class OrderEntity {
     @OneToMany(mappedBy = "order", cascade = CascadeType.PERSIST)
     private List<OrderItemEntity> items = new ArrayList<>();
 
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "delivery_pin_hash", length = 64)
+    private String deliveryPinHash;
+
     public OrderEntity(Long customerId, RestaurantEntity restaurant, Long employeeId, Instant createdAt,
                        OrderStatus status) {
         this.customerId = customerId;
@@ -81,5 +85,9 @@ public class OrderEntity {
     ) {
         this.employeeId = employeeId;
         this.status = status;
+    }
+
+    public void registerDeliveryPinHash(String deliveryPinHash) {
+        this.deliveryPinHash = deliveryPinHash;
     }
 }

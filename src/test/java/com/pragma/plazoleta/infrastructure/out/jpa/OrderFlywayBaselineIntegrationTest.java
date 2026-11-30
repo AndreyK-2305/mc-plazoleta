@@ -38,10 +38,10 @@ class OrderFlywayBaselineIntegrationTest {
         Flyway flyway = Flyway.configure().dataSource(dataSource).baselineVersion("1").load();
         assertThrows(FlywayException.class, flyway::migrate);
         flyway.baseline();
-        assertEquals(2, flyway.migrate().migrationsExecuted);
+        assertEquals(3, flyway.migrate().migrationsExecuted);
         flyway.validate();
 
-        assertEquals(List.of("1:BASELINE", "2:SQL", "3:SQL"), jdbc.queryForList("""
+        assertEquals(List.of("1:BASELINE", "2:SQL", "3:SQL", "4:SQL"), jdbc.queryForList("""
                 SELECT CONCAT(version, ':', type) FROM flyway_schema_history WHERE success ORDER BY installed_rank
                 """, String.class));
         assertEquals(schemasBefore, tables.stream().map(table -> showCreate(jdbc, table)).toList());

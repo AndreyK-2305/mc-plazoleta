@@ -171,4 +171,71 @@ public class OrderRestController {
 
         return ResponseEntity.noContent().build();
     }
+    @PatchMapping("/orders/{orderId}/ready")
+    @Operation(
+            summary = "Mark an order as ready",
+            description = """
+                Requires EMPLOYEE. The order must belong to the
+                employee's restaurant, be assigned to the
+                authenticated employee and be IN_PREPARATION.
+
+                The operation changes the order status to READY,
+                generates a security PIN and registers a pending
+                SMS notification.
+
+                Notification processing is asynchronous.
+                A successful response does not guarantee
+                that the SMS has been delivered.
+                """
+    )
+    @ApiResponse(
+            responseCode = "204",
+            description = "Order marked as ready and notification registered",
+            content = @Content
+    )
+    @ApiResponse(
+            responseCode = "400",
+            description = "Invalid order ID"
+    )
+    @ApiResponse(
+            responseCode = "401",
+            description = "Missing or invalid bearer token"
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = """
+                Employee role, restaurant association
+                and order assignment are required
+                """
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = "Order not found in the employee's restaurant"
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = "Order is not in preparation"
+    )
+    public ResponseEntity<Void> markOrderAsReady(
+
+            @Parameter(
+                    description = "Order ID",
+                    schema = @Schema(
+                            type = "integer",
+                            format = "int64",
+                            minimum = "1"
+                    )
+            )
+            @PathVariable("orderId") Long orderId,
+
+            @Parameter(hidden = true)
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+
+        Long employeeId = Long.valueOf(jwt.getSubject());
+
+        handler.markOrderAsReady(orderId, employeeId);
+
+        return ResponseEntity.noContent().build();
+    }
 }
