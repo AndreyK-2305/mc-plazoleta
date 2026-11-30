@@ -77,11 +77,19 @@ Remove-Variable composeConfig
 $env:USERS_SERVICE_URL = 'http://localhost:8084'
 $env:JWT_PUBLIC_KEY = 'file:./.keys/public.pem'
 .\gradlew.bat bootRun
+
+$env:DELIVERY_PIN_HMAC_KEY = ((Get-Content .env |
+    Where-Object { $_ -match '^DELIVERY_PIN_HMAC_KEY=' }) `
+    -replace '^DELIVERY_PIN_HMAC_KEY=', '')
+
+$env:DELIVERY_PIN_ENCRYPTION_KEY = ((Get-Content .env |
+    Where-Object { $_ -match '^DELIVERY_PIN_ENCRYPTION_KEY=' }) `
+    -replace '^DELIVERY_PIN_ENCRYPTION_KEY=', '')
 ```
 
 The application listens on port `8085`. Spring Boot reads `DB_PASSWORD` from the process environment. To use a different database, set `DB_URL` and `DB_USERNAME` in that environment.
 
-On an empty schema, startup runs Flyway migrations `V1` through `V3`, then Hibernate validates the result. Point the application at an empty development schema for a fresh local installation. Keep a legacy schema intact if you need its data.
+On an empty schema, startup runs Flyway migrations `V1` through `V4`, then Hibernate validates the result. Point the application at an empty development schema for a fresh local installation. Keep a legacy schema intact if you need its data.
 
 Restaurant creation requires the users service. Set `USERS_SERVICE_URL` to its base URL if it differs from the default, `http://localhost:8084`. Plazoleta calls `GET /users/{id}/role` with a 3-second connection timeout and a 5-second read timeout. The users client disables redirects and uses Spring Cloud OpenFeign's default retry policy, which performs no Feign retries.
 
@@ -473,9 +481,7 @@ The Spring `IOrderServicePort` proxy starts the transaction before the active-or
 
 ### Flyway migration and production baseline
 
-`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. The application `V4__order_delivery_pin_and_notifications.sql` adds the
-delivery PIN verifier to orders and creates the durable
-order notification table.uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
+`V1__plazoleta_schema.sql` describes the HU 10 tables. `V2__orders_schema.sql` adds orders and items. `V3__order_outbox.sql` adds the outbox. `V4__order_delivery_pin_and_notifications.sql` adds the delivery PIN verifier and creates the durable order notification table. The application uses `ddl-auto: validate` and Flyway's automatic baseline is disabled.
 
 For a populated HU 10 production schema without `flyway_schema_history`, stop writers, take a verified backup, and use a restore of that backup to rehearse the migration. Compare `SHOW CREATE TABLE` for `restaurants`, `categories`, `dishes`, and `restaurant_employees` against V1, including column types, foreign keys, indexes, and collations. Proceed only if the schemas match. Use a migration account and load `FLYWAY_URL`, `FLYWAY_USER`, and `FLYWAY_PASSWORD` from the deployment environment. From the project root, run Flyway CLI 11.7.2 with MySQL support.
 
