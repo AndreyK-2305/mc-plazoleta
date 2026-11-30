@@ -271,6 +271,23 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
         orderRepository.flush();
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Order> findByIdAndCustomerIdForUpdate(
+            Long orderId,
+            Long customerId
+    ) {
+
+        return orderRepository
+                .findByIdAndCustomerIdForUpdate(orderId, customerId)
+                .map(entity ->
+                        restoreOrders(
+                                entity.getRestaurant().getId(),
+                                List.of(entity)
+                        ).getFirst()
+                );
+    }
+
     private Page<OrderEntity> findWithLargeOffset(Long restaurantId, OrderStatus status, PageRequest request) {
         // JPA's setFirstResult takes an int. MySQL accepts the full offset.
         long total = orderRepository.countByRestaurantIdAndStatus(restaurantId, status);

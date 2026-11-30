@@ -21,6 +21,11 @@ public interface IOrderPersistencePort {
             Long restaurantId
     );
 
+    Optional<Order> findByIdAndCustomerIdForUpdate(
+            Long orderId,
+            Long customerId
+    );
+
     void updateOrder(
             Order order,
             OrderStatus previousStatus

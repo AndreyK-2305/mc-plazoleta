@@ -24,6 +24,8 @@ import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 import com.pragma.plazoleta.domain.model.DeliveryResult;
 import com.pragma.plazoleta.domain.model.DeliveryPinState;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
+import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.time.Instant;
 import java.time.Duration;
@@ -274,6 +276,39 @@ public class OrderUseCase implements IOrderServicePort {
         );
 
         return DeliveryResult.DELIVERED;
+    }
+
+    @Override
+    public void cancelOrder(
+            Long orderId,
+            Long customerId
+    ) {
+
+        if (orderId == null || orderId <= 0) {
+            throw new InvalidOrderException(
+                    "Order ID must be positive"
+            );
+        }
+
+        if (customerId == null || customerId <= 0) {
+            throw new InvalidOrderException(
+                    "Customer ID must be positive"
+            );
+        }
+
+        Order order = orderPersistencePort
+                .findByIdAndCustomerIdForUpdate(
+                        orderId,
+                        customerId
+                )
+                .orElseThrow(OrderNotFoundException::new);
+
+        Order cancelledOrder = order.cancel(customerId);
+
+        orderPersistencePort.updateOrder(
+                cancelledOrder,
+                OrderStatus.PENDING
+        );
     }
 
     private void validateDishes(Long restaurantId, List<OrderItem> items) {

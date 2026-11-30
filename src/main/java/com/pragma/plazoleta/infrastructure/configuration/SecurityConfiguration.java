@@ -93,6 +93,11 @@ public class SecurityConfiguration {
                         )
                         .hasRole(EMPLOYEE_ROLE)
 
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/orders/*/cancel"
+                        )
+                        .hasRole(CUSTOMER_ROLE)
                         .anyRequest().denyAll()
                 )
 
