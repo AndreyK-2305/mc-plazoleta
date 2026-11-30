@@ -13,4 +13,6 @@ public interface IOrderHandler {
     PaginatedResponseDto<OrderDetailResponseDto> listOrders(Long employeeId, OrderStatus status, int page, int size);
 
     void assignOrder(Long orderId, Long employeeId);
+
+    void markOrderAsReady(Long orderId, Long employeeId);
 }

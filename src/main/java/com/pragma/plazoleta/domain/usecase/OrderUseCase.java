@@ -20,6 +20,7 @@ import com.pragma.plazoleta.domain.spi.IRestaurantEmployeePersistencePort;
 import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
 import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
+import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 
 import java.time.Clock;
 import java.util.List;
@@ -34,15 +35,24 @@ public class OrderUseCase implements IOrderServicePort {
     private final IDishPersistencePort dishPersistencePort;
     private final IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort;
     private final Clock clock;
+    private final IDeliveryPinPort deliveryPinPort;
 
-    public OrderUseCase(IOrderPersistencePort orderPersistencePort, IRestaurantPersistencePort restaurantPersistencePort,
-                        IDishPersistencePort dishPersistencePort,
-                        IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort, Clock clock) {
+    public OrderUseCase(
+            IOrderPersistencePort orderPersistencePort,
+            IRestaurantPersistencePort restaurantPersistencePort,
+            IDishPersistencePort dishPersistencePort,
+            IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort,
+            Clock clock,
+            IDeliveryPinPort deliveryPinPort
+    ) {
+
         this.orderPersistencePort = orderPersistencePort;
         this.restaurantPersistencePort = restaurantPersistencePort;
         this.dishPersistencePort = dishPersistencePort;
-        this.restaurantEmployeePersistencePort = restaurantEmployeePersistencePort;
+        this.restaurantEmployeePersistencePort =
+                restaurantEmployeePersistencePort;
         this.clock = clock;
+        this.deliveryPinPort = deliveryPinPort;
     }
 
     @Override
@@ -110,6 +120,57 @@ public class OrderUseCase implements IOrderServicePort {
         orderPersistencePort.updateOrder(
                 assignedOrder,
                 order.getStatus()
+        );
+    }
+
+    @Override
+    public void markOrderAsReady(
+            Long orderId,
+            Long employeeId
+    ) {
+
+        if (orderId == null || orderId <= 0) {
+            throw new InvalidOrderException(
+                    "Order ID must be positive"
+            );
+        }
+
+        if (employeeId == null || employeeId <= 0) {
+            throw new InvalidOrderException(
+                    "Employee ID must be positive"
+            );
+        }
+
+        Long restaurantId = restaurantEmployeePersistencePort
+                .findRestaurantIdByEmployeeId(employeeId)
+                .orElseThrow(EmployeeRestaurantNotFoundException::new);
+
+        Order order = orderPersistencePort
+                .findByIdAndRestaurantIdForUpdate(
+                        orderId,
+                        restaurantId
+                )
+                .orElseThrow(OrderNotFoundException::new);
+
+        Order readyOrder = order.markAsReady(employeeId);
+
+        String pin = deliveryPinPort.generate();
+
+        String deliveryPinHash = deliveryPinPort.hash(
+                orderId,
+                pin
+        );
+
+        byte[] encryptedPin = deliveryPinPort.encrypt(
+                orderId,
+                pin
+        );
+
+        orderPersistencePort.saveReadyOrder(
+                readyOrder,
+                deliveryPinHash,
+                encryptedPin,
+                clock.instant()
         );
     }
 

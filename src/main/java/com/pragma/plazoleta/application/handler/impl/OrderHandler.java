@@ -39,4 +39,16 @@ public class OrderHandler implements IOrderHandler {
     public void assignOrder(Long orderId, Long employeeId) {
         orderServicePort.assignOrder(orderId, employeeId);
     }
+
+    @Override
+    public void markOrderAsReady(
+            Long orderId,
+            Long employeeId
+    ) {
+
+        orderServicePort.markOrderAsReady(
+                orderId,
+                employeeId
+        );
+    }
 }

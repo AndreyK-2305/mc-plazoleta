@@ -67,6 +67,14 @@ tasks.named('test') {
         ["-javaagent:${configurations.mockitoAgent.singleFile}"]
     } as CommandLineArgumentProvider)
     finalizedBy jacocoTestReport
+    systemProperty 'orders.delivery-pin.hmac-key',
+            java.util.Base64.getEncoder()
+                    .encodeToString(('h' * 32).getBytes('UTF-8'))
+
+    systemProperty 'orders.delivery-pin.encryption-key',
+            java.util.Base64.getEncoder()
+                    .encodeToString(('e' * 32).getBytes('UTF-8'))
+
 }
 
 jacocoTestReport {

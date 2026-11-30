@@ -145,4 +145,15 @@ public class ControllerAdvisor {
                 exception.getMessage()
         );
     }
+
+    @ExceptionHandler(OrderEmployeeMismatchException.class)
+    public ResponseEntity<Map<String, String>> handleOrderEmployeeMismatch(
+            OrderEmployeeMismatchException exception
+    ) {
+
+        return errorResponse(
+                HttpStatus.FORBIDDEN,
+                exception.getMessage()
+        );
+    }
 }

@@ -33,15 +33,31 @@ import com.pragma.plazoleta.infrastructure.out.jpa.repository.ICategoryRepositor
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IDishRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IOrderRepository;
 import com.pragma.plazoleta.infrastructure.out.jpa.repository.IRestaurantRepository;
+import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 import jakarta.persistence.EntityManager;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import com.pragma.plazoleta.domain.spi.ICustomerContactPort;
+import com.pragma.plazoleta.domain.spi.IMessagingServicePort;
+
+import com.pragma.plazoleta.infrastructure.out.feign.client.ICustomerContactFeignClient;
+import com.pragma.plazoleta.infrastructure.out.feign.client.IMessagingFeignClient;
+
+import com.pragma.plazoleta.infrastructure.out.feign.adapter.CustomerContactClientAdapter;
+import com.pragma.plazoleta.infrastructure.out.feign.adapter.MessagingServiceClientAdapter;
+
+import org.springframework.beans.factory.annotation.Value;
 
 import java.time.Clock;
 
 @Configuration
-@EnableFeignClients(clients = {IUserFeignClient.class, IEmployeeFeignClient.class})
+@EnableFeignClients(clients = {
+        IUserFeignClient.class,
+        IEmployeeFeignClient.class,
+        ICustomerContactFeignClient.class,
+        IMessagingFeignClient.class
+})
 public class BeanConfiguration {
 
     @Bean
@@ -54,13 +70,6 @@ public class BeanConfiguration {
                                                 IDishRepository dishes, IOrderEntityMapper mapper,
                                                 EntityManager entityManager) {
         return new OrderJpaAdapter(orders, restaurants, dishes, mapper, entityManager);
-    }
-
-    @Bean
-    public IOrderServicePort orderServicePort(IOrderPersistencePort orders, IRestaurantPersistencePort restaurants,
-                                              IDishPersistencePort dishes, IRestaurantEmployeePersistencePort employees,
-                                              Clock orderClock) {
-        return new TransactionalOrderService(new OrderUseCase(orders, restaurants, dishes, employees, orderClock));
     }
 
     @Bean
@@ -134,6 +143,58 @@ public class BeanConfiguration {
                 categoryPersistencePort,
                 dishPersistencePort,
                 restaurantPersistencePort
+        );
+    }
+
+    @Bean
+    public IOrderServicePort orderServicePort(
+            IOrderPersistencePort orders,
+            IRestaurantPersistencePort restaurants,
+            IDishPersistencePort dishes,
+            IRestaurantEmployeePersistencePort employees,
+            Clock orderClock,
+            IDeliveryPinPort deliveryPinPort
+    ) {
+
+        return new TransactionalOrderService(
+                new OrderUseCase(
+                        orders,
+                        restaurants,
+                        dishes,
+                        employees,
+                        orderClock,
+                        deliveryPinPort
+                )
+        );
+    }
+
+    @Bean
+    public ICustomerContactPort customerContactPort(
+
+            ICustomerContactFeignClient client,
+
+            @Value("${services.users.customer-contact-token}")
+            String serviceToken
+    ) {
+
+        return new CustomerContactClientAdapter(
+                client,
+                serviceToken
+        );
+    }
+
+    @Bean
+    public IMessagingServicePort messagingServicePort(
+
+            IMessagingFeignClient client,
+
+            @Value("${services.messaging.internal-token}")
+            String serviceToken
+    ) {
+
+        return new MessagingServiceClientAdapter(
+                client,
+                serviceToken
         );
     }
 }

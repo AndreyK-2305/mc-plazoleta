@@ -15,6 +15,8 @@ public interface IOrderEntityMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "items", ignore = true)
     @Mapping(target = "restaurant", source = "restaurant")
+    @Mapping(target = "deliveryPinHash", ignore = true)
     @Mapping(target = "createdAt", expression = "java(order.getCreatedAt().truncatedTo(ChronoUnit.MICROS))")
     OrderEntity toEntity(Order order, RestaurantEntity restaurant);
+
 }

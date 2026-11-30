@@ -4,6 +4,7 @@ import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderStatus;
 import com.pragma.plazoleta.domain.model.PaginatedResult;
 import java.util.Optional;
+import java.time.Instant;
 
 public interface IOrderPersistencePort {
 
@@ -23,4 +24,12 @@ public interface IOrderPersistencePort {
             Order order,
             OrderStatus previousStatus
     );
+
+    void saveReadyOrder(
+            Order order,
+            String deliveryPinHash,
+            byte[] encryptedPin,
+            Instant occurredAt
+    );
+
 }
