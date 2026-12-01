@@ -22,6 +22,19 @@ public class ControllerAdvisor {
         return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
+    @ExceptionHandler(InvalidTraceabilityQueryException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidTraceabilityQuery(InvalidTraceabilityQueryException exception) {
+        return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    @ExceptionHandler(TraceabilityIntegrationException.class)
+    public ResponseEntity<Map<String, String>> handleTraceabilityIntegration(TraceabilityIntegrationException exception) {
+        if (exception.isRetryable()) {
+            return errorResponse(HttpStatus.SERVICE_UNAVAILABLE, "Traceability service is unavailable");
+        }
+        return errorResponse(HttpStatus.BAD_GATEWAY, "Invalid response from traceability service");
+    }
+
     @ExceptionHandler(InvalidPaginationException.class)
     public ResponseEntity<Map<String, String>> handleInvalidPagination(InvalidPaginationException exception) {
         return errorResponse(HttpStatus.BAD_REQUEST, exception.getMessage());

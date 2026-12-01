@@ -6,6 +6,13 @@ import com.pragma.plazoleta.domain.spi.IUserEmailPort;
 import com.pragma.plazoleta.domain.usecase.TraceabilityPublicationUseCase;
 import com.pragma.plazoleta.infrastructure.input.scheduler.TraceabilityScheduler;
 import com.pragma.plazoleta.infrastructure.out.jpa.adapter.TraceabilityOutboxAdapter;
+import com.pragma.plazoleta.application.mapper.ITraceabilityResponseMapper;
+import com.pragma.plazoleta.domain.api.IOrderTraceabilityServicePort;
+import com.pragma.plazoleta.domain.spi.IRestaurantPersistencePort;
+import com.pragma.plazoleta.domain.spi.ITraceabilityQueryPort;
+import com.pragma.plazoleta.domain.usecase.OrderTraceabilityUseCase;
+import com.pragma.plazoleta.infrastructure.out.feign.adapter.TraceabilityQueryClientAdapter;
+import com.pragma.plazoleta.infrastructure.out.feign.client.ITraceabilityFeignClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -18,6 +25,18 @@ import java.time.Duration;
 
 @Configuration
 public class TraceabilityConfiguration {
+
+    @Bean
+    public IOrderTraceabilityServicePort orderTraceabilityServicePort(
+            IRestaurantPersistencePort restaurants, ITraceabilityQueryPort traceability) {
+        return new OrderTraceabilityUseCase(restaurants, traceability);
+    }
+
+    @Bean
+    public ITraceabilityQueryPort traceabilityQueryPort(ITraceabilityFeignClient client,
+            ITraceabilityResponseMapper mapper, @Value("${services.traceability.internal-token:}") String token) {
+        return new TraceabilityQueryClientAdapter(client, mapper, token);
+    }
 
     @Bean
     public TraceabilityOutboxAdapter traceabilityOutbox(JdbcTemplate jdbc, Clock orderClock) {

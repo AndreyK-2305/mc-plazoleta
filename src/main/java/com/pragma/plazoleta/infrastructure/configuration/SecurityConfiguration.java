@@ -98,6 +98,10 @@ public class SecurityConfiguration {
                                 "/orders/*/cancel"
                         )
                         .hasRole(CUSTOMER_ROLE)
+                        .requestMatchers(HttpMethod.GET, "/restaurants/{restaurantId}/orders/efficiency")
+                        .hasRole(OWNER_ROLE)
+                        .requestMatchers(HttpMethod.GET, "/orders/{orderId}/traceability")
+                        .hasRole(CUSTOMER_ROLE)
                         .anyRequest().denyAll()
                 )
 
