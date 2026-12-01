@@ -1,0 +1,22 @@
+CREATE TABLE order_traceability_outbox (
+    event_id CHAR(36) PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    customer_id BIGINT NOT NULL,
+    restaurant_id BIGINT NOT NULL,
+    employee_id BIGINT NULL,
+    occurred_at VARCHAR(35) NOT NULL,
+    previous_status VARCHAR(24) NULL,
+    new_status VARCHAR(24) NOT NULL,
+    customer_email TEXT NULL,
+    employee_email TEXT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    attempts INT NOT NULL DEFAULT 0,
+    next_attempt_at BIGINT NOT NULL DEFAULT 0,
+    claim_token CHAR(36) NULL,
+    lease_until BIGINT NULL,
+    processed_at BIGINT NULL,
+    last_error VARCHAR(200) NULL,
+    CONSTRAINT uq_traceability_order_status UNIQUE (order_id, new_status),
+    INDEX ix_traceability_due (status, next_attempt_at, event_id),
+    INDEX ix_traceability_lease (status, lease_until)
+);

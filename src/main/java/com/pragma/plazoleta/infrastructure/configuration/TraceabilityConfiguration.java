@@ -1,0 +1,49 @@
+package com.pragma.plazoleta.infrastructure.configuration;
+
+import com.pragma.plazoleta.domain.spi.ITraceabilityPublicationPort;
+import com.pragma.plazoleta.domain.spi.ITraceabilityServicePort;
+import com.pragma.plazoleta.domain.spi.IUserEmailPort;
+import com.pragma.plazoleta.domain.usecase.TraceabilityPublicationUseCase;
+import com.pragma.plazoleta.infrastructure.input.scheduler.TraceabilityScheduler;
+import com.pragma.plazoleta.infrastructure.out.jpa.adapter.TraceabilityOutboxAdapter;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+
+import java.time.Clock;
+import java.time.Duration;
+
+@Configuration
+public class TraceabilityConfiguration {
+
+    @Bean
+    public TraceabilityOutboxAdapter traceabilityOutbox(JdbcTemplate jdbc, Clock orderClock) {
+        return new TraceabilityOutboxAdapter(jdbc, orderClock);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "orders.traceability.enabled", havingValue = "true")
+    public TraceabilityScheduler traceabilityScheduler(
+            ITraceabilityPublicationPort outbox, IUserEmailPort users, ITraceabilityServicePort traceability,
+            @Value("${orders.traceability.lease-ms}") long leaseMs,
+            @Value("${orders.traceability.max-attempts}") int maxAttempts,
+            @Value("${services.users.user-email-token}") String usersToken,
+            @Value("${services.traceability.internal-token}") String traceabilityToken) {
+        if (usersToken.isBlank() || traceabilityToken.isBlank()) {
+            throw new IllegalStateException("Both internal credentials are required for traceability publication");
+        }
+        return new TraceabilityScheduler(new TraceabilityPublicationUseCase(
+                outbox, users, traceability, Duration.ofMillis(leaseMs), maxAttempts));
+    }
+
+    @Bean(defaultCandidate = false)
+    @ConditionalOnProperty(name = "orders.traceability.enabled", havingValue = "true")
+    public ThreadPoolTaskScheduler traceabilityTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setThreadNamePrefix("order-traceability-");
+        return scheduler;
+    }
+}

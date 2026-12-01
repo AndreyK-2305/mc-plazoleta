@@ -40,6 +40,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import com.pragma.plazoleta.domain.spi.ICustomerContactPort;
 import com.pragma.plazoleta.domain.spi.IMessagingServicePort;
+import com.pragma.plazoleta.domain.spi.IUserEmailPort;
+import com.pragma.plazoleta.infrastructure.out.feign.adapter.UserEmailClientAdapter;
+import com.pragma.plazoleta.infrastructure.out.feign.client.IUserEmailFeignClient;
+import com.pragma.plazoleta.domain.spi.ITraceabilityServicePort;
+import com.pragma.plazoleta.domain.spi.ITraceabilityOutboxPort;
+import com.pragma.plazoleta.infrastructure.out.feign.adapter.TraceabilityServiceClientAdapter;
+import com.pragma.plazoleta.infrastructure.out.feign.client.ITraceabilityFeignClient;
 
 import com.pragma.plazoleta.infrastructure.out.feign.client.ICustomerContactFeignClient;
 import com.pragma.plazoleta.infrastructure.out.feign.client.IMessagingFeignClient;
@@ -56,7 +63,9 @@ import java.time.Clock;
         IUserFeignClient.class,
         IEmployeeFeignClient.class,
         ICustomerContactFeignClient.class,
-        IMessagingFeignClient.class
+        IMessagingFeignClient.class,
+        IUserEmailFeignClient.class,
+        ITraceabilityFeignClient.class
 })
 public class BeanConfiguration {
 
@@ -153,7 +162,8 @@ public class BeanConfiguration {
             IDishPersistencePort dishes,
             IRestaurantEmployeePersistencePort employees,
             Clock orderClock,
-            IDeliveryPinPort deliveryPinPort
+            IDeliveryPinPort deliveryPinPort,
+            ITraceabilityOutboxPort traceabilityOutbox
     ) {
 
         return new TransactionalOrderService(
@@ -163,7 +173,8 @@ public class BeanConfiguration {
                         dishes,
                         employees,
                         orderClock,
-                        deliveryPinPort
+                        deliveryPinPort,
+                        traceabilityOutbox
                 )
         );
     }
@@ -193,6 +204,36 @@ public class BeanConfiguration {
     ) {
 
         return new MessagingServiceClientAdapter(
+                client,
+                serviceToken
+        );
+    }
+
+    @Bean
+    public IUserEmailPort userEmailPort(
+
+            IUserEmailFeignClient client,
+
+            @Value("${services.users.user-email-token:}")
+            String serviceToken
+    ) {
+
+        return new UserEmailClientAdapter(
+                client,
+                serviceToken
+        );
+    }
+
+    @Bean
+    public ITraceabilityServicePort traceabilityServicePort(
+
+            ITraceabilityFeignClient client,
+
+            @Value("${services.traceability.internal-token:}")
+            String serviceToken
+    ) {
+
+        return new TraceabilityServiceClientAdapter(
                 client,
                 serviceToken
         );

@@ -24,8 +24,10 @@ import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 import com.pragma.plazoleta.domain.model.DeliveryResult;
 import com.pragma.plazoleta.domain.model.DeliveryPinState;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
-import jakarta.transaction.Transactional;
-import org.springframework.transaction.annotation.Isolation;
+import com.pragma.plazoleta.domain.model.TraceabilityEvent;
+import com.pragma.plazoleta.domain.spi.ITraceabilityOutboxPort;
+
+import java.util.UUID;
 
 import java.time.Instant;
 import java.time.Duration;
@@ -43,6 +45,7 @@ public class OrderUseCase implements IOrderServicePort {
     private final IDishPersistencePort dishPersistencePort;
     private final IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort;
     private final Clock clock;
+    private final ITraceabilityOutboxPort traceabilityOutbox;
     private final IDeliveryPinPort deliveryPinPort;
     private static final int MAX_PIN_ATTEMPTS = 5;
 
@@ -55,7 +58,8 @@ public class OrderUseCase implements IOrderServicePort {
             IDishPersistencePort dishPersistencePort,
             IRestaurantEmployeePersistencePort restaurantEmployeePersistencePort,
             Clock clock,
-            IDeliveryPinPort deliveryPinPort
+            IDeliveryPinPort deliveryPinPort,
+            ITraceabilityOutboxPort traceabilityOutbox
     ) {
 
         this.orderPersistencePort = orderPersistencePort;
@@ -65,6 +69,7 @@ public class OrderUseCase implements IOrderServicePort {
                 restaurantEmployeePersistencePort;
         this.clock = clock;
         this.deliveryPinPort = deliveryPinPort;
+        this.traceabilityOutbox = traceabilityOutbox;
     }
 
     @Override
@@ -81,7 +86,9 @@ public class OrderUseCase implements IOrderServicePort {
 
         validateDishes(restaurantId, requestedItems);
         Order order = Order.create(customerId, restaurantId, clock.instant(), requestedItems);
-        return orderPersistencePort.saveOrder(order);
+        Long orderId = orderPersistencePort.saveOrder(order);
+        appendTransition(orderId, order, null, order.getCreatedAt());
+        return orderId;
     }
 
     @Override
@@ -133,6 +140,7 @@ public class OrderUseCase implements IOrderServicePort {
                 assignedOrder,
                 order.getStatus()
         );
+        appendTransition(orderId, assignedOrder, order.getStatus(), clock.instant());
     }
 
     @Override
@@ -178,12 +186,14 @@ public class OrderUseCase implements IOrderServicePort {
                 pin
         );
 
+        Instant now = clock.instant();
         orderPersistencePort.saveReadyOrder(
                 readyOrder,
                 deliveryPinHash,
                 encryptedPin,
-                clock.instant()
+                now
         );
+        appendTransition(orderId, readyOrder, order.getStatus(), now);
     }
 
     @Override
@@ -275,6 +285,7 @@ public class OrderUseCase implements IOrderServicePort {
                 now
         );
 
+        appendTransition(orderId, deliveredOrder, order.getStatus(), now);
         return DeliveryResult.DELIVERED;
     }
 
@@ -309,6 +320,15 @@ public class OrderUseCase implements IOrderServicePort {
                 cancelledOrder,
                 OrderStatus.PENDING
         );
+        appendTransition(orderId, cancelledOrder, order.getStatus(), clock.instant());
+    }
+
+    private void appendTransition(Long orderId, Order order, OrderStatus previousStatus, Instant occurredAt) {
+        traceabilityOutbox.append(new TraceabilityEvent(
+                UUID.randomUUID().toString(), orderId, order.getCustomerId(), null,
+                order.getRestaurantId(), occurredAt, previousStatus, order.getStatus(),
+                order.getEmployeeId(), null
+        ));
     }
 
     private void validateDishes(Long restaurantId, List<OrderItem> items) {
