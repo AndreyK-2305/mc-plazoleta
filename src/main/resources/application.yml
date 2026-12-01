@@ -43,15 +43,31 @@ spring:
             connectTimeout: 3000
             readTimeout: 10000
             followRedirects: false
+          user-email-service:
+            loggerLevel: none
+            connectTimeout: 3000
+            readTimeout: 5000
+            followRedirects: false
+          traceability-service:
+            loggerLevel: none
+            connectTimeout: 3000
+            readTimeout: 5000
+            followRedirects: false
 services:
   users:
     url: ${USERS_SERVICE_URL:http://localhost:8084}
     internal-token: ${INTERNAL_SERVICE_TOKEN:}
     customer-contact-token: ${INTERNAL_CUSTOMER_CONTACT_TOKEN:}
+    user-email-token: ${INTERNAL_USER_EMAIL_TOKEN:}
 
   messaging:
     url: ${MESSAGING_SERVICE_URL:http://localhost:8086}
     internal-token: ${INTERNAL_MESSAGING_SERVICE_TOKEN:}
+
+  traceability:
+    url: ${TRACEABILITY_SERVICE_URL:http://localhost:8087}
+    internal-token: ${INTERNAL_TRACEABILITY_SERVICE_TOKEN:}
+
 security:
   jwt:
     public-key: ${JWT_PUBLIC_KEY:file:./.keys/public.pem}
@@ -64,6 +80,12 @@ orders:
   notifications:
     enabled: ${ORDER_NOTIFICATIONS_ENABLED:false}
     poll-delay-ms: ${ORDER_NOTIFICATIONS_POLL_DELAY_MS:2000}
+
+  traceability:
+    enabled: ${ORDER_TRACEABILITY_ENABLED:false}
+    poll-delay-ms: ${ORDER_TRACEABILITY_POLL_DELAY_MS:2000}
+    max-attempts: ${ORDER_TRACEABILITY_MAX_ATTEMPTS:8}
+    lease-ms: ${ORDER_TRACEABILITY_LEASE_MS:60000}
 
 appDescription: "Pragma Powerup - Food Court Microservice"
 appVersion: "1.0.0"

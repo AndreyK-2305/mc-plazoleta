@@ -694,3 +694,49 @@ The phone number is passed to Messaging without normalization. Messaging is resp
 The order-ready endpoint and durable notification processing infrastructure are implemented in Plazoleta. Deployment with the live Messaging service and SMS provider remains a separate integration step.
 
 Automatic key rotation and operational recovery of permanently failed notifications are not implemented in this phase.
+## HU17 — Trazabilidad de pedidos
+
+Flyway crea `order_traceability_outbox` con la migración V7. Cada nueva transición confirmada escribe en esta tabla dentro de la transacción del pedido. Las filas de pedidos existentes conservan su historial disponible. V7 no reconstruye transiciones anteriores a su instalación.
+
+| Variable | Valor por defecto | Uso |
+| --- | --- | --- |
+| `ORDER_TRACEABILITY_ENABLED` | `false` | Deshabilita el scheduler. Las transiciones siguen acumulándose en la tabla local. |
+| `ORDER_TRACEABILITY_POLL_DELAY_MS` | `2000` | Intervalo entre ciclos del publicador. Cada ciclo reclama una fila. |
+| `ORDER_TRACEABILITY_MAX_ATTEMPTS` | `8` | Máximo de reclamaciones por evento. |
+| `ORDER_TRACEABILITY_LEASE_MS` | `60000` | Vigencia de la reclamación. Mantener por encima del tiempo previsto para dos consultas de correo y una publicación. |
+| `TRACEABILITY_SERVICE_URL` | `http://localhost:8087` | URL de Trazabilidad. |
+| `USERS_SERVICE_URL` | `http://localhost:8084` | URL de Usuarios. |
+| `INTERNAL_USER_EMAIL_TOKEN` | Vacío | Configurar el mismo valor en Usuarios y Plazoleta. |
+| `INTERNAL_TRACEABILITY_SERVICE_TOKEN` | Vacío | Configurar el mismo valor en Trazabilidad y Plazoleta. |
+
+1. Inicia los MySQL locales de Usuarios y Plazoleta con el `docker compose up -d` de cada repositorio y sus configuraciones locales.
+2. Desde `ms-trazadabilidad`, ejecuta `docker compose up -d dynamodb`. En una terminal PowerShell con AWS CLI y credenciales ficticias, crea la tabla local si todavía no existe.
+
+   ```powershell
+   $env:AWS_ACCESS_KEY_ID = 'local'
+   $env:AWS_SECRET_ACCESS_KEY = 'local'
+   $env:AWS_DEFAULT_REGION = 'us-east-1'
+   aws dynamodb create-table --endpoint-url http://127.0.0.1:8000 --table-name order_traceability --attribute-definitions AttributeName=orderId,AttributeType=N AttributeName=eventId,AttributeType=S --key-schema AttributeName=orderId,KeyType=HASH AttributeName=eventId,KeyType=RANGE --billing-mode PAY_PER_REQUEST
+   ```
+
+3. Inicia Usuarios en la rama HU17, Trazabilidad, Mensajería si vas a validar el SMS del PIN, y Plazoleta con el scheduler habilitado. En IntelliJ, usa JDK 21, una configuración Spring Boot por repositorio y su directorio raíz como directorio de trabajo. Define las variables de la tabla y las credenciales locales de JWT, MySQL y PIN en las configuraciones de ejecución. También puedes ejecutar `.\gradlew.bat bootRun` desde cada raíz. En Trazabilidad, `DYNAMODB_ENDPOINT` debe apuntar al servicio local y `DYNAMODB_TABLE_NAME` debe coincidir con la tabla creada.
+
+Con un restaurante, un plato activo y un empleado asociado, obtén los JWT de cliente y empleado mediante `POST /auth/login` en Usuarios. Los siguientes ejemplos usan las variables `$customerJwt`, `$employeeJwt`, `$restaurantId`, `$dishId` y `$pin` del entorno de prueba.
+
+```powershell
+$base = 'http://localhost:8085'
+$customer = @{ Authorization = "Bearer $customerJwt" }
+$employee = @{ Authorization = "Bearer $employeeJwt" }
+$body = @{ restaurantId = $restaurantId; items = @(@{ dishId = $dishId; quantity = 1 }) } | ConvertTo-Json -Depth 4
+$id = (Invoke-RestMethod -Method Post -Uri "$base/orders" -Headers $customer -ContentType 'application/json' -Body $body).orderId
+Invoke-RestMethod -Method Patch -Uri "$base/orders/$id/assign" -Headers $employee
+Invoke-RestMethod -Method Patch -Uri "$base/orders/$id/ready" -Headers $employee
+Invoke-RestMethod -Method Patch -Uri "$base/orders/$id/deliver" -Headers $employee -ContentType 'application/json' -Body (@{ pin = $pin } | ConvertTo-Json)
+aws dynamodb scan --endpoint-url http://127.0.0.1:8000 --table-name order_traceability --filter-expression "orderId = :id" --expression-attribute-values ":id={N=$id}"
+```
+
+- Para probar la cancelación, llama a `PATCH /orders/{id}/cancel` con el JWT del cliente mientras esté pendiente. El historial debe contener `PENDING` y `CANCELLED`. Si ya está asignado, espera `409` y comprueba que el historial solo contiene las transiciones confirmadas.
+- Para probar recuperación, detén Trazabilidad y confirma una transición. Consulta `event_id`, `status`, `attempts`, `next_attempt_at` y `last_error` en MySQL. Reinicia Trazabilidad y verifica que la misma fila quede `PROCESSED` y que conserve el identificador en DynamoDB.
+- Para probar idempotencia, envía dos veces un mismo evento a `POST /internal/traceability/events` con `X-Service-Token`. Espera dos respuestas `204` y una sola fila. Repite con los mismos `orderId` y `eventId` y un correo distinto para obtener `409`.
+
+Los reintentos conservan la fecha, los estados y los correos persistidos. El orden de llegada a DynamoDB puede variar si un evento se reintenta. Reconstruye la transición con `occurredAt`, `previousStatus` y `newStatus`. Los leases y la próxima fecha de intento se guardan como milisegundos Unix. Sincroniza el reloj de las instancias y revisa las filas `FAILED` para corregir la causa antes de reactivar su procesamiento con el mismo contenido. Los fallos permanentes y el agotamiento de intentos conservan la fila y su último error.

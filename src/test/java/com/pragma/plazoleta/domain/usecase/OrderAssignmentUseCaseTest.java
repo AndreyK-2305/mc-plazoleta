@@ -26,6 +26,7 @@ class OrderAssignmentUseCaseTest {
     @Mock IRestaurantEmployeePersistencePort employees;
     @Mock
     private IDeliveryPinPort deliveryPinPort;
+    @Mock ITraceabilityOutboxPort traceabilityOutbox;
     OrderUseCase useCase;
     final Order pending = Order.restore(1L, 2L, 3L, null, Instant.EPOCH, OrderStatus.PENDING, List.of(new OrderItem(4L, 2)));
 
@@ -37,7 +38,8 @@ class OrderAssignmentUseCaseTest {
                 dishes,
                 employees,
                 Clock.systemUTC(),
-                deliveryPinPort
+                deliveryPinPort,
+                traceabilityOutbox
         );
     }
     @Test void shouldAssignUsingTheEmployeesRestaurant() {
@@ -52,6 +54,13 @@ class OrderAssignmentUseCaseTest {
         calls.verifyNoMoreInteractions();
         assertEquals(OrderStatus.IN_PREPARATION, captor.getValue().getStatus());
         assertEquals(5L, captor.getValue().getEmployeeId());
+        var event = ArgumentCaptor.forClass(TraceabilityEvent.class);
+        verify(traceabilityOutbox).append(event.capture());
+        assertEquals(OrderStatus.PENDING, event.getValue().previousStatus());
+        assertEquals(OrderStatus.IN_PREPARATION, event.getValue().newStatus());
+        assertEquals(5L, event.getValue().employeeId());
+        assertEquals(1L, event.getValue().orderId());
+        assertEquals(3L, event.getValue().restaurantId());
     }
 
     @ParameterizedTest @CsvSource({"0,5", "-1,5", "1,0", "1,-1"})
