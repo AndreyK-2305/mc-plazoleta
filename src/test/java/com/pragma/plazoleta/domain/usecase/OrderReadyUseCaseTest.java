@@ -24,6 +24,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
+import com.pragma.plazoleta.domain.spi.ITraceabilityOutboxPort;
+import com.pragma.plazoleta.domain.model.TraceabilityEvent;
 import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -78,6 +80,9 @@ class OrderReadyUseCaseTest {
     @Captor
     private ArgumentCaptor<Order> orderCaptor;
 
+    @Mock
+    private ITraceabilityOutboxPort traceabilityOutbox;
+
     private OrderUseCase useCase;
 
     @BeforeEach
@@ -94,7 +99,8 @@ class OrderReadyUseCaseTest {
                 dishes,
                 employees,
                 clock,
-                deliveryPinPort
+                deliveryPinPort,
+                traceabilityOutbox
         );
     }
 
@@ -170,6 +176,11 @@ class OrderReadyUseCaseTest {
                 OrderStatus.IN_PREPARATION,
                 original.getStatus()
         );
+        var event = ArgumentCaptor.forClass(TraceabilityEvent.class);
+        org.mockito.Mockito.verify(traceabilityOutbox).append(event.capture());
+        assertEquals(OrderStatus.IN_PREPARATION, event.getValue().previousStatus());
+        assertEquals(OrderStatus.READY, event.getValue().newStatus());
+        assertEquals(EMPLOYEE_ID, event.getValue().employeeId());
     }
 
     @ParameterizedTest

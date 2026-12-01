@@ -8,6 +8,8 @@ import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderItem;
 import com.pragma.plazoleta.domain.model.OrderStatus;
 import com.pragma.plazoleta.domain.spi.IDishPersistencePort;
+import com.pragma.plazoleta.domain.spi.ITraceabilityPublicationPort;
+import java.time.Duration;
 import com.pragma.plazoleta.domain.usecase.OrderUseCase;
 import com.pragma.plazoleta.support.TestJwt;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,6 +94,7 @@ class OrderPersistenceIntegrationTest {
     @Autowired private IDishPersistencePort dishPersistence;
     @Autowired private ApplicationContext context;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ITraceabilityPublicationPort traceabilityOutbox;
     @Autowired private PlatformTransactionManager transactionManager;
     @MockitoSpyBean private OrderJpaAdapter orderPersistence;
 
@@ -103,6 +106,7 @@ class OrderPersistenceIntegrationTest {
 
     @BeforeEach
     void prepareFixtures() {
+        jdbc.update("DELETE FROM order_traceability_outbox");
         jdbc.update("DELETE FROM order_outbox");
         jdbc.update("DELETE FROM order_items");
         jdbc.update("DELETE FROM orders");
@@ -117,7 +121,7 @@ class OrderPersistenceIntegrationTest {
 
     @Test
     void shouldMigrateAnEmptyDatabaseAndExposeOnlyTheTransactionalEntryPoint() {
-        assertEquals(List.of("1", "2", "3", "4", "5", "6"), jdbc.queryForList("""
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), jdbc.queryForList("""
                 SELECT version FROM flyway_schema_history WHERE type = 'SQL' AND success ORDER BY installed_rank
                 """, String.class));
         assertTrue(AopUtils.isAopProxy(orderService));
@@ -332,6 +336,68 @@ class OrderPersistenceIntegrationTest {
             return true;
         } catch (ActiveOrderAlreadyExistsException exception) {
             return false;
+        }
+    }
+
+    @Test
+    void outboxFailureRollsBackOrderAndNotification() {
+        jdbc.execute("""
+                ALTER TABLE order_traceability_outbox ADD CONSTRAINT reject_traceability
+                CHECK (attempts > 0)
+                """);
+        try {
+            assertThrows(DataAccessException.class, () -> createOrder(CUSTOMER_ID, restaurantId, firstDishId));
+            assertEquals(0L, count("SELECT COUNT(*) FROM orders"));
+            assertEquals(0L, count("SELECT COUNT(*) FROM order_outbox"));
+            assertEquals(0L, count("SELECT COUNT(*) FROM order_traceability_outbox"));
+        } finally {
+            jdbc.execute("ALTER TABLE order_traceability_outbox DROP CHECK reject_traceability");
+        }
+    }
+
+    @Test
+    void expiredClaimPreservesPayloadAndFencesPreviousWorker() throws Exception {
+        long orderId = createOrder(CUSTOMER_ID, restaurantId, firstDishId);
+        var first = claimWhileAnotherWorkerPolls();
+        assertEquals(orderId, first.event().orderId());
+        assertEquals(CREATED_AT, first.event().occurredAt());
+        assertTrue(traceabilityOutbox.claim(Duration.ofMinutes(1), 3).isEmpty());
+        assertTrue(traceabilityOutbox.saveEmails(first, "customer@example.com", null));
+
+        jdbc.update("UPDATE order_traceability_outbox SET lease_until = 0 WHERE event_id = ?", first.event().eventId());
+        var second = traceabilityOutbox.claim(Duration.ofMinutes(1), 3).orElseThrow();
+        assertEquals(2, second.attempt());
+        assertEquals(first.event().eventId(), second.event().eventId());
+        assertEquals("customer@example.com", second.event().customerEmail());
+        traceabilityOutbox.complete(first);
+        assertEquals(1L, count("SELECT COUNT(*) FROM order_traceability_outbox WHERE status = 'PROCESSING'"));
+        traceabilityOutbox.complete(second);
+        assertEquals(1L, count("SELECT COUNT(*) FROM order_traceability_outbox WHERE status = 'PROCESSED'"));
+    }
+
+    private ITraceabilityPublicationPort.Claim claimWhileAnotherWorkerPolls() throws Exception {
+        CountDownLatch claimed = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = workers.submit(() -> new TransactionTemplate(transactionManager).execute(transaction -> {
+                var claim = traceabilityOutbox.claim(Duration.ofMinutes(1), 3).orElseThrow();
+                claimed.countDown();
+                try {
+                    assertTrue(release.await(10, TimeUnit.SECONDS));
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(exception);
+                }
+                return claim;
+            }));
+            try {
+                assertTrue(claimed.await(10, TimeUnit.SECONDS));
+                var second = workers.submit(() -> traceabilityOutbox.claim(Duration.ofMinutes(1), 3));
+                assertTrue(second.get(5, TimeUnit.SECONDS).isEmpty());
+            } finally {
+                release.countDown();
+            }
+            return first.get(5, TimeUnit.SECONDS);
         }
     }
 

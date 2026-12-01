@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
+import com.pragma.plazoleta.domain.spi.ITraceabilityOutboxPort;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
@@ -40,6 +41,9 @@ class OrderListingUseCaseTest {
     @Mock private IRestaurantEmployeePersistencePort associations;
     @Mock private IDeliveryPinPort deliveryPinPort;
 
+    @Mock
+    private ITraceabilityOutboxPort traceabilityOutbox;
+
     private OrderUseCase useCase;
 
     @BeforeEach
@@ -50,7 +54,8 @@ class OrderListingUseCaseTest {
                 dishes,
                 associations,
                 Clock.systemUTC(),
-                deliveryPinPort
+                deliveryPinPort,
+                traceabilityOutbox
         );
     }
     @Test

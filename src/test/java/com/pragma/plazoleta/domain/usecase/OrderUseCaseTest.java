@@ -34,6 +34,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import com.pragma.plazoleta.domain.spi.ITraceabilityOutboxPort;
+import com.pragma.plazoleta.domain.model.TraceabilityEvent;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
@@ -99,6 +101,9 @@ class OrderUseCaseTest {
     @Captor
     private ArgumentCaptor<Order> savedOrder;
 
+    @Mock
+    private ITraceabilityOutboxPort traceabilityOutbox;
+
     private OrderUseCase useCase;
 
     @BeforeEach
@@ -115,7 +120,8 @@ class OrderUseCaseTest {
                 dishPersistencePort,
                 restaurantEmployeePersistencePort,
                 clock,
-                deliveryPinPort
+                deliveryPinPort,
+                traceabilityOutbox
         );
     }
 
@@ -175,6 +181,7 @@ class OrderUseCaseTest {
         assertEquals(OrderStatus.PENDING, order.getStatus());
         assertEquals(CREATED_AT, order.getCreatedAt());
         assertEquals(ITEMS, order.getItems());
+        verifyTransition(null, OrderStatus.PENDING, null);
     }
 
     @Test
@@ -600,6 +607,7 @@ class OrderUseCaseTest {
         verify(orderPersistencePort, never())
                 .saveDeliveryPinFailure(any(),
                         org.mockito.ArgumentMatchers.anyInt(), any());
+        verifyTransition(OrderStatus.READY, OrderStatus.DELIVERED, DELIVERY_EMPLOYEE_ID);
     }
 
     @Test
@@ -629,6 +637,7 @@ class OrderUseCaseTest {
 
         verify(orderPersistencePort, never())
                 .saveDeliveredOrder(any(), any());
+        verifyNoInteractions(traceabilityOutbox);
     }
 
     @Test
@@ -790,6 +799,7 @@ class OrderUseCaseTest {
         );
 
         verifyNoInteractions(deliveryPinPort);
+        verifyTransition(OrderStatus.PENDING, OrderStatus.CANCELLED, null);
     }
 
     @Test
@@ -832,6 +842,7 @@ class OrderUseCaseTest {
 
         verify(orderPersistencePort, never())
                 .updateOrder(any(), any());
+        verifyNoInteractions(traceabilityOutbox);
     }
 
     @ParameterizedTest
@@ -920,5 +931,15 @@ class OrderUseCaseTest {
                 .thenReturn(pinState);
 
         return order;
+    }
+
+    private void verifyTransition(OrderStatus previous, OrderStatus next, Long employeeId) {
+        ArgumentCaptor<TraceabilityEvent> captor = ArgumentCaptor.forClass(TraceabilityEvent.class);
+        verify(traceabilityOutbox).append(captor.capture());
+        TraceabilityEvent event = captor.getValue();
+        assertEquals(previous, event.previousStatus());
+        assertEquals(next, event.newStatus());
+        assertEquals(CREATED_AT, event.occurredAt());
+        assertEquals(employeeId, event.employeeId());
     }
 }
