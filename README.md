@@ -740,3 +740,72 @@ aws dynamodb scan --endpoint-url http://127.0.0.1:8000 --table-name order_tracea
 - Para probar idempotencia, envía dos veces un mismo evento a `POST /internal/traceability/events` con `X-Service-Token`. Espera dos respuestas `204` y una sola fila. Repite con los mismos `orderId` y `eventId` y un correo distinto para obtener `409`.
 
 Los reintentos conservan la fecha, los estados y los correos persistidos. El orden de llegada a DynamoDB puede variar si un evento se reintenta. Reconstruye la transición con `occurredAt`, `previousStatus` y `newStatus`. Los leases y la próxima fecha de intento se guardan como milisegundos Unix. Sincroniza el reloj de las instancias y revisa las filas `FAILED` para corregir la causa antes de reactivar su procesamiento con el mismo contenido. Los fallos permanentes y el agotamiento de intentos conservan la fila y su último error.
+
+## HU18 — Order efficiency
+
+GET /restaurants/{restaurantId}/orders/efficiency requires an OWNER bearer JWT. Plazoleta checks the restaurant against the JWT subject before querying Trazabilidad. Configure TRACEABILITY_SERVICE_URL and INTERNAL_TRACEABILITY_SERVICE_TOKEN as in HU17, and provision the restaurant GSI using the Trazabilidad README. Read operations work independently of the local outbox scheduler.
+
+```powershell
+Invoke-RestMethod 'http://localhost:8085/restaurants/12/orders/efficiency' -Headers @{ Authorization = "Bearer $env:OWNER_JWT" }
+```
+
+Example response (two deliveries taking 100 and 200 seconds give a 150-second average, so order 45 is above average):
+
+```json
+{
+  "restaurantId": 12,
+  "totalDeliveredOrders": 2,
+  "averageOrderDurationSeconds": 150.0,
+  "orders": [
+    { "orderId": 44, "status": "DELIVERED", "employeeId": 81, "totalDurationSeconds": 100,
+      "preparationDurationSeconds": 40, "transitions": [
+      { "previousStatus": null, "newStatus": "PENDING", "occurredAt": "2026-01-01T10:00:00Z" },
+      { "previousStatus": "PENDING", "newStatus": "IN_PREPARATION", "occurredAt": "2026-01-01T10:00:10Z" },
+      { "previousStatus": "IN_PREPARATION", "newStatus": "READY", "occurredAt": "2026-01-01T10:00:50Z" },
+      { "previousStatus": "READY", "newStatus": "DELIVERED", "occurredAt": "2026-01-01T10:01:40Z" }] },
+    { "orderId": 45, "status": "DELIVERED", "employeeId": 82, "totalDurationSeconds": 200,
+      "preparationDurationSeconds": 80, "transitions": [
+      { "previousStatus": null, "newStatus": "PENDING", "occurredAt": "2026-01-01T10:00:00Z" },
+      { "previousStatus": "PENDING", "newStatus": "IN_PREPARATION", "occurredAt": "2026-01-01T10:00:10Z" },
+      { "previousStatus": "IN_PREPARATION", "newStatus": "READY", "occurredAt": "2026-01-01T10:01:30Z" },
+      { "previousStatus": "READY", "newStatus": "DELIVERED", "occurredAt": "2026-01-01T10:03:20Z" }] }
+  ],
+  "employees": [
+    { "employeeId": 81, "employeeEmail": "cook1@example.test", "deliveredOrders": 1,
+      "averageOrderDurationSeconds": 100.0, "averagePreparationDurationSeconds": 40.0 },
+    { "employeeId": 82, "employeeEmail": "cook2@example.test", "deliveredOrders": 1,
+      "averageOrderDurationSeconds": 200.0, "averagePreparationDurationSeconds": 80.0 }
+  ]
+}
+```
+
+Durations use the original timestamps. Integer durations truncate fractional seconds. Averages use the available durations, with decimal seconds and null when there are no samples. Empty history returns 200 with empty collections, zero deliveries and a null average. New events can be temporarily absent during publication and GSI propagation.
+
+Invalid ID returns 400, missing or invalid JWT returns 401, incorrect role or ownership returns 403, and a missing restaurant returns 404. An invalid downstream response returns 502 and downstream unavailability returns 503.
+
+### Customer order traceability
+
+GET /orders/{orderId}/traceability requires a CUSTOMER bearer JWT. It returns orderId, status and transitions in chronological order. Compare successive transition timestamps to determine the time spent between observed states. Missing history and another customer's order both return 404.
+
+```powershell
+Invoke-RestMethod 'http://localhost:8085/orders/44/traceability' -Headers @{ Authorization = "Bearer $env:CUSTOMER_JWT" }
+```
+
+Example order timeline:
+
+```json
+{
+  "orderId": 44,
+  "status": "IN_PREPARATION",
+  "transitions": [
+    { "previousStatus": null, "newStatus": "PENDING", "occurredAt": "2026-01-01T10:00:00Z" },
+    { "previousStatus": "PENDING", "newStatus": "IN_PREPARATION", "occurredAt": "2026-01-01T10:00:10Z" }
+  ]
+}
+```
+
+Run the local test suites sequentially with Docker Desktop available.
+
+```powershell
+.\gradlew.bat clean test jacocoTestReport jacocoTestCoverageVerification
+```
