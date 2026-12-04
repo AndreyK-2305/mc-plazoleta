@@ -45,8 +45,14 @@ class RestaurantJpaAdapterTest {
     @InjectMocks
     private RestaurantJpaAdapter adapter;
 
-    private final Restaurant restaurant = new Restaurant("Restaurant 24", NIT, "Main Street",
-            "+573000000000", "https://example.com/logo.png", 42L);
+    private final Restaurant restaurant = Restaurant.builder()
+            .name("Restaurant 24")
+            .nit(NIT)
+            .address("Main Street")
+            .phoneNumber("+573000000000")
+            .logoUrl("https://example.com/logo.png")
+            .ownerId(42L)
+            .build();
     private final RestaurantEntity entity = new RestaurantEntity();
 
     @Test

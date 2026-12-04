@@ -30,8 +30,14 @@ class DishHandlerTest {
 
     private final DishRequestDto request = new DishRequestDto("Hamburger", 15000, "Classic hamburger",
             "https://example.com/hamburger.png", 1L, 2L);
-    private final Dish dish = new Dish("Hamburger", 15000, "Classic hamburger",
-            "https://example.com/hamburger.png", 1L, 2L);
+    private final Dish dish = Dish.builder()
+            .name("Hamburger")
+            .price(15000)
+            .description("Classic hamburger")
+            .imageUrl("https://example.com/hamburger.png")
+            .restaurantId(1L)
+            .categoryId(2L)
+            .build();
 
     @Mock
     private IDishRequestMapper mapper;

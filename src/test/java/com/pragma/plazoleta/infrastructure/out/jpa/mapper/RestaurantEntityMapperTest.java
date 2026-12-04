@@ -13,8 +13,14 @@ class RestaurantEntityMapperTest {
 
     @Test
     void shouldMapRestaurantToEntityWithAllFields() {
-        Restaurant restaurant = new Restaurant("Restaurant 24", "001234567", "Main Street",
-                "+573000000000", "https://example.com/logo.png", 42L);
+        Restaurant restaurant = Restaurant.builder()
+                .name("Restaurant 24")
+                .nit("001234567")
+                .address("Main Street")
+                .phoneNumber("+573000000000")
+                .logoUrl("https://example.com/logo.png")
+                .ownerId(42L)
+                .build();
         restaurant.setId(7L);
 
         RestaurantEntity entity = mapper.toEntity(restaurant);

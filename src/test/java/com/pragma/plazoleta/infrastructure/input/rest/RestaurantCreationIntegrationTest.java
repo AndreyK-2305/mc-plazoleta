@@ -441,8 +441,14 @@ class RestaurantCreationIntegrationTest {
     }
 
     private Restaurant restaurantWithNit(String nit) {
-        return new Restaurant("Restaurant 24", nit, "Main Street 123",
-                "+573000000000", "https://example.com/logo.png", 1L);
+        return Restaurant.builder()
+                .name("Restaurant 24")
+                .nit(nit)
+                .address("Main Street 123")
+                .phoneNumber("+573000000000")
+                .logoUrl("https://example.com/logo.png")
+                .ownerId(1L)
+                .build();
     }
 
     @ParameterizedTest

@@ -10,8 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DishTest {
 
-    private final Dish dish = new Dish("Hamburger", 15000, "Classic hamburger",
-            "https://example.com/hamburger.png", 1L, 2L);
+    private final Dish dish = Dish.builder()
+            .name("Hamburger")
+            .price(15000)
+            .description("Classic hamburger")
+            .imageUrl("https://example.com/hamburger.png")
+            .restaurantId(1L)
+            .categoryId(2L)
+            .build();
 
     @Test
     void shouldStartActive() {

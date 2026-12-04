@@ -887,14 +887,14 @@ class OrderUseCaseTest {
             boolean active
     ) {
 
-        Dish dish = new Dish(
-                "Burger",
-                15000,
-                "Classic burger",
-                "https://example.com/burger.png",
-                restaurantId,
-                1L
-        );
+        Dish dish = Dish.builder()
+                .name("Burger")
+                .price(15000)
+                .description("Classic burger")
+                .imageUrl("https://example.com/burger.png")
+                .restaurantId(restaurantId)
+                .categoryId(1L)
+                .build();
 
         dish.setId(dishId);
         dish.setActive(active);

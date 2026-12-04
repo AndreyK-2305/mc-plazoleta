@@ -158,7 +158,13 @@ class RestaurantUseCaseTest {
     }
 
     private Restaurant restaurantWithName(String name) {
-        return new Restaurant(name, NIT, "100 Main Street", "+573001234567",
-                "https://example.com/logo.png", OWNER_ID);
+        return Restaurant.builder()
+                .name(name)
+                .nit(NIT)
+                .address("100 Main Street")
+                .phoneNumber("+573001234567")
+                .logoUrl("https://example.com/logo.png")
+                .ownerId(OWNER_ID)
+                .build();
     }
 }

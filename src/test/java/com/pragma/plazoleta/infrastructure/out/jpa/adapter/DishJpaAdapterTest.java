@@ -35,8 +35,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DishJpaAdapterTest {
 
-    private final Dish dish = new Dish("Hamburger", 15000, "Classic hamburger",
-            "https://example.com/hamburger.png", 31L, 42L);
+    private final Dish dish = Dish.builder()
+            .name("Hamburger")
+            .price(15000)
+            .description("Classic hamburger")
+            .imageUrl("https://example.com/hamburger.png")
+            .restaurantId(31L)
+            .categoryId(42L)
+            .build();
     private final DishEntity entity = new DishEntity();
     private final RestaurantEntity restaurant = new RestaurantEntity();
     private final CategoryEntity category = new CategoryEntity(42L, "FAST_FOOD", "Fast food dishes");
@@ -79,7 +85,14 @@ class DishJpaAdapterTest {
         List<Long> dishIds = List.of(7L, 8L, 99L);
         DishEntity inactiveEntity = new DishEntity(8L, "Inactive dish", 15000, "Description",
                 "https://example.com/inactive.png", restaurant, category, false);
-        Dish inactiveDish = new Dish("Inactive dish", 15000, "Description", "https://example.com/inactive.png", 31L, 42L);
+        Dish inactiveDish = Dish.builder()
+                .name("Inactive dish")
+                .price(15000)
+                .description("Description")
+                .imageUrl("https://example.com/inactive.png")
+                .restaurantId(31L)
+                .categoryId(42L)
+                .build();
         inactiveDish.setId(8L);
         inactiveDish.setActive(false);
         when(dishRepository.findAllForUpdateByIdIn(dishIds)).thenReturn(List.of(entity, inactiveEntity));

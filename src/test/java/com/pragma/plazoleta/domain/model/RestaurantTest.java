@@ -32,7 +32,13 @@ class RestaurantTest {
     }
 
     private Restaurant restaurantWithName(String name) {
-        return new Restaurant(name, "001234567", "100 Main Street", "+573001234567",
-                "https://example.com/logo.png", 1L);
+        return Restaurant.builder()
+                .name(name)
+                .nit("001234567")
+                .address("100 Main Street")
+                .phoneNumber("+573001234567")
+                .logoUrl("https://example.com/logo.png")
+                .ownerId(1L)
+                .build();
     }
 }

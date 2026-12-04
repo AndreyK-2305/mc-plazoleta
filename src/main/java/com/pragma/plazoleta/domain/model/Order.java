@@ -5,13 +5,17 @@ import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
 import com.pragma.plazoleta.domain.exception.OrderEmployeeMismatchException;
 import com.pragma.plazoleta.domain.exception.OrderNotFoundException;
 
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-
+@Getter
 public final class Order {
 
     private final Long id;
@@ -22,6 +26,7 @@ public final class Order {
     private final OrderStatus status;
     private final List<OrderItem> items;
 
+    @Builder(access = AccessLevel.PRIVATE)
     private Order(Long id, Long customerId, Long restaurantId, Long employeeId, Instant createdAt,
                   OrderStatus status, List<OrderItem> items) {
         validateRequest(customerId, restaurantId, items);
@@ -35,7 +40,13 @@ public final class Order {
     }
 
     public static Order create(Long customerId, Long restaurantId, Instant createdAt, List<OrderItem> items) {
-        return new Order(null, customerId, restaurantId, null, createdAt, OrderStatus.PENDING, items);
+        return builder()
+                .customerId(customerId)
+                .restaurantId(restaurantId)
+                .createdAt(createdAt)
+                .status(OrderStatus.PENDING)
+                .items(items)
+                .build();
     }
 
     public static Order restore(Long id, Long customerId, Long restaurantId, Long employeeId, Instant createdAt,
@@ -43,7 +54,15 @@ public final class Order {
         if (id == null || id <= 0) {
             throw new InvalidOrderException("Persisted order ID must be positive");
         }
-        return new Order(id, customerId, restaurantId, employeeId, createdAt, status, items);
+        return builder()
+                .id(id)
+                .customerId(customerId)
+                .restaurantId(restaurantId)
+                .employeeId(employeeId)
+                .createdAt(createdAt)
+                .status(status)
+                .items(items)
+                .build();
     }
 
     public static void validateRequest(Long customerId, Long restaurantId, List<OrderItem> items) {
@@ -184,33 +203,5 @@ public final class Order {
                 OrderStatus.CANCELLED,
                 this.items
         );
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public Long getCustomerId() {
-        return customerId;
-    }
-
-    public Long getRestaurantId() {
-        return restaurantId;
-    }
-
-    public Long getEmployeeId() {
-        return employeeId;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public OrderStatus getStatus() {
-        return status;
-    }
-
-    public List<OrderItem> getItems() {
-        return items;
     }
 }

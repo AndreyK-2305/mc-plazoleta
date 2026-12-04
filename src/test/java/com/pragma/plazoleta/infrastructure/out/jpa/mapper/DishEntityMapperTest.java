@@ -18,8 +18,14 @@ class DishEntityMapperTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void shouldMapDishToEntityAndLeaveRelationshipsForAdapter(boolean active) {
-        Dish dish = new Dish("Hamburger", 15000, "Classic hamburger",
-                "https://example.com/hamburger.png", 31L, 42L);
+        Dish dish = Dish.builder()
+                .name("Hamburger")
+                .price(15000)
+                .description("Classic hamburger")
+                .imageUrl("https://example.com/hamburger.png")
+                .restaurantId(31L)
+                .categoryId(42L)
+                .build();
         dish.setId(7L);
         dish.setActive(active);
 

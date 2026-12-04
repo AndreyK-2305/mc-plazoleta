@@ -55,9 +55,14 @@ class RestaurantHandlerTest {
         restaurantRequest = new RestaurantRequestDto(
                 "Central 24", "001234567", "100 Main Street", "+573001234567",
                 "https://example.com/logo.png", 42L);
-        restaurant = new Restaurant(
-                restaurantRequest.getName(), restaurantRequest.getNit(), restaurantRequest.getAddress(),
-                restaurantRequest.getPhoneNumber(), restaurantRequest.getLogoUrl(), restaurantRequest.getOwnerId());
+        restaurant = Restaurant.builder()
+                .name(restaurantRequest.getName())
+                .nit(restaurantRequest.getNit())
+                .address(restaurantRequest.getAddress())
+                .phoneNumber(restaurantRequest.getPhoneNumber())
+                .logoUrl(restaurantRequest.getLogoUrl())
+                .ownerId(restaurantRequest.getOwnerId())
+                .build();
     }
 
     @Test
