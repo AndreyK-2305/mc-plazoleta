@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.domain.usecase;
 
+import com.pragma.plazoleta.domain.constants.DomainErrorMessages;
+import com.pragma.plazoleta.domain.constants.RoleConstants;
 import com.pragma.plazoleta.domain.api.IRestaurantServicePort;
 import com.pragma.plazoleta.domain.exception.InvalidOwnerRoleException;
 import com.pragma.plazoleta.domain.exception.InvalidPaginationException;
@@ -14,8 +16,6 @@ import com.pragma.plazoleta.domain.spi.IUserServiceClientPort;
 
 public class RestaurantUseCase implements IRestaurantServicePort {
 
-    private static final String OWNER_ROLE = "OWNER";
-
     private final IRestaurantPersistencePort restaurantPersistencePort;
     private final IUserServiceClientPort userServiceClientPort;
 
@@ -28,10 +28,10 @@ public class RestaurantUseCase implements IRestaurantServicePort {
     @Override
     public PaginatedResult<RestaurantSummary> listRestaurants(int page, int size) {
         if (page < 0) {
-            throw new InvalidPaginationException("Page must be greater than or equal to zero");
+            throw new InvalidPaginationException(DomainErrorMessages.PAGE_MUST_BE_GREATER_THAN_OR_EQUAL_TO);
         }
         if (size < 1 || size > 100) {
-            throw new InvalidPaginationException("Size must be between 1 and 100");
+            throw new InvalidPaginationException(DomainErrorMessages.SIZE_MUST_BE_BETWEEN_1_AND_100);
         }
         return restaurantPersistencePort.listRestaurants(page, size);
     }
@@ -50,7 +50,7 @@ public class RestaurantUseCase implements IRestaurantServicePort {
                 .findRoleByUserId(restaurant.getOwnerId())
                 .orElseThrow(OwnerNotFoundException::new);
 
-        if (!OWNER_ROLE.equals(role)) {
+        if (!RoleConstants.OWNER_ROLE.equals(role)) {
             throw new InvalidOwnerRoleException();
         }
 

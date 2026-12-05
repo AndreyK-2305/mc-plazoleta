@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.domain.usecase;
 
+import com.pragma.plazoleta.domain.constants.DomainErrorMessages;
+import com.pragma.plazoleta.domain.constants.OrderPolicyConstants;
 import com.pragma.plazoleta.domain.api.IOrderServicePort;
 import com.pragma.plazoleta.domain.exception.ActiveOrderAlreadyExistsException;
 import com.pragma.plazoleta.domain.exception.DishNotFoundException;
@@ -30,7 +32,6 @@ import com.pragma.plazoleta.domain.spi.ITraceabilityOutboxPort;
 import java.util.UUID;
 
 import java.time.Instant;
-import java.time.Duration;
 
 import java.time.Clock;
 import java.util.List;
@@ -47,11 +48,6 @@ public class OrderUseCase implements IOrderServicePort {
     private final Clock clock;
     private final ITraceabilityOutboxPort traceabilityOutbox;
     private final IDeliveryPinPort deliveryPinPort;
-    private static final int MAX_PIN_ATTEMPTS = 5;
-
-    private static final Duration PIN_LOCK_DURATION =
-            Duration.ofMinutes(5);
-
     public OrderUseCase(
             IOrderPersistencePort orderPersistencePort,
             IRestaurantPersistencePort restaurantPersistencePort,
@@ -94,16 +90,16 @@ public class OrderUseCase implements IOrderServicePort {
     @Override
     public PaginatedResult<Order> listOrders(Long employeeId, OrderStatus status, int page, int size) {
         if (employeeId == null || employeeId <= 0) {
-            throw new InvalidOrderListingException("Employee ID must be positive");
+            throw new InvalidOrderListingException(DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE);
         }
         if (status == null) {
-            throw new InvalidOrderListingException("Order status is required");
+            throw new InvalidOrderListingException(DomainErrorMessages.ORDER_STATUS_IS_REQUIRED);
         }
         if (page < 0) {
-            throw new InvalidPaginationException("Page must be greater than or equal to zero");
+            throw new InvalidPaginationException(DomainErrorMessages.PAGE_MUST_BE_GREATER_THAN_OR_EQUAL_TO);
         }
         if (size < 1 || size > 100) {
-            throw new InvalidPaginationException("Size must be between 1 and 100");
+            throw new InvalidPaginationException(DomainErrorMessages.SIZE_MUST_BE_BETWEEN_1_AND_100);
         }
 
         Long restaurantId = restaurantEmployeePersistencePort.findRestaurantIdByEmployeeId(employeeId)
@@ -116,13 +112,13 @@ public class OrderUseCase implements IOrderServicePort {
 
         if (orderId == null || orderId <= 0) {
             throw new InvalidOrderException(
-                    "Order ID must be positive"
+                    DomainErrorMessages.ORDER_ID_MUST_BE_POSITIVE
             );
         }
 
         if (employeeId == null || employeeId <= 0) {
             throw new InvalidOrderException(
-                    "Employee ID must be positive"
+                    DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE
             );
         }
 
@@ -151,13 +147,13 @@ public class OrderUseCase implements IOrderServicePort {
 
         if (orderId == null || orderId <= 0) {
             throw new InvalidOrderException(
-                    "Order ID must be positive"
+                    DomainErrorMessages.ORDER_ID_MUST_BE_POSITIVE
             );
         }
 
         if (employeeId == null || employeeId <= 0) {
             throw new InvalidOrderException(
-                    "Employee ID must be positive"
+                    DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE
             );
         }
 
@@ -205,19 +201,19 @@ public class OrderUseCase implements IOrderServicePort {
 
         if (orderId == null || orderId <= 0) {
             throw new InvalidOrderException(
-                    "Order ID must be positive"
+                    DomainErrorMessages.ORDER_ID_MUST_BE_POSITIVE
             );
         }
 
         if (employeeId == null || employeeId <= 0) {
             throw new InvalidOrderException(
-                    "Employee ID must be positive"
+                    DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE
             );
         }
 
         if (pin == null || !pin.matches("\\d{6}")) {
             throw new InvalidOrderException(
-                    "Delivery PIN must contain six digits"
+                    DomainErrorMessages.DELIVERY_PIN_MUST_CONTAIN_SIX_DIGITS
             );
         }
 
@@ -239,7 +235,7 @@ public class OrderUseCase implements IOrderServicePort {
 
         if (pinState.hash() == null) {
             throw new InvalidOrderStateException(
-                    "Order does not have a delivery PIN"
+                    DomainErrorMessages.ORDER_DOES_NOT_HAVE_A_DELIVERY_PIN
             );
         }
 
@@ -263,10 +259,10 @@ public class OrderUseCase implements IOrderServicePort {
 
             failedAttempts++;
 
-            boolean mustLock = failedAttempts >= MAX_PIN_ATTEMPTS;
+            boolean mustLock = failedAttempts >= OrderPolicyConstants.MAX_PIN_ATTEMPTS;
 
             Instant lockedUntil = mustLock
-                    ? now.plus(PIN_LOCK_DURATION)
+                    ? now.plus(OrderPolicyConstants.PIN_LOCK_DURATION)
                     : null;
 
             orderPersistencePort.saveDeliveryPinFailure(
@@ -297,13 +293,13 @@ public class OrderUseCase implements IOrderServicePort {
 
         if (orderId == null || orderId <= 0) {
             throw new InvalidOrderException(
-                    "Order ID must be positive"
+                    DomainErrorMessages.ORDER_ID_MUST_BE_POSITIVE
             );
         }
 
         if (customerId == null || customerId <= 0) {
             throw new InvalidOrderException(
-                    "Customer ID must be positive"
+                    DomainErrorMessages.CUSTOMER_ID_MUST_BE_POSITIVE
             );
         }
 

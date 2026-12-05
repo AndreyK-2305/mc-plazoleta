@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.domain.usecase;
 
+import com.pragma.plazoleta.domain.constants.DomainErrorMessages;
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.exception.*;
 import com.pragma.plazoleta.domain.model.Dish;
@@ -57,7 +58,7 @@ public class DishUseCase implements IDishServicePort {
     ) {
         if (price == null && description == null) {
             throw new InvalidDishUpdateException(
-                    "At least one of price or description is required"
+                    DomainErrorMessages.AT_LEAST_ONE_OF_PRICE_OR_DESCRIPTION_IS
             );
         }
 
@@ -67,7 +68,7 @@ public class DishUseCase implements IDishServicePort {
 
         if (description != null && (description.isBlank() || description.length() > 1000)) {
             throw new InvalidDishUpdateException(
-                    "Description must be non-blank and at most 1000 characters"
+                    DomainErrorMessages.DESCRIPTION_MUST_BE_NON_BLANK_AND_AT_MOST
             );
         }
 
@@ -98,13 +99,13 @@ public class DishUseCase implements IDishServicePort {
     ) {
         if (page < 0) {
             throw new InvalidPaginationException(
-                    "Page must be greater than or equal to zero"
+                    DomainErrorMessages.PAGE_MUST_BE_GREATER_THAN_OR_EQUAL_TO
             );
         }
 
         if (size < 1 || size > 100) {
             throw new InvalidPaginationException(
-                    "Size must be between 1 and 100"
+                    DomainErrorMessages.SIZE_MUST_BE_BETWEEN_1_AND_100
             );
         }
 

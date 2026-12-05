@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.domain.usecase;
 
+import com.pragma.plazoleta.domain.constants.NotificationConstants;
 import com.pragma.plazoleta.domain.api.IOrderNotificationServicePort;
 import com.pragma.plazoleta.domain.exception.NotificationIntegrationException;
 import com.pragma.plazoleta.domain.model.ClaimedOrderNotification;
@@ -9,18 +10,10 @@ import com.pragma.plazoleta.domain.spi.IMessagingServicePort;
 import com.pragma.plazoleta.domain.spi.IOrderNotificationPersistencePort;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 
 public class OrderNotificationUseCase
         implements IOrderNotificationServicePort {
-
-    private static final int MAX_ATTEMPTS = 5;
-
-    private static final Duration LEASE_DURATION =
-            Duration.ofSeconds(90);
-
-    private static final long INITIAL_RETRY_SECONDS = 30;
 
     private final IOrderNotificationPersistencePort persistencePort;
 
@@ -58,8 +51,8 @@ public class OrderNotificationUseCase
 
         persistencePort.claimNext(
                 now,
-                now.plus(LEASE_DURATION),
-                MAX_ATTEMPTS
+                now.plus(NotificationConstants.LEASE_DURATION),
+                NotificationConstants.MAX_ATTEMPTS
         ).ifPresent(this::process);
     }
 
@@ -130,9 +123,9 @@ public class OrderNotificationUseCase
         Instant nextAttemptAt = null;
 
         if (retryable
-                && notification.attempts() < MAX_ATTEMPTS) {
+                && notification.attempts() < NotificationConstants.MAX_ATTEMPTS) {
 
-            long delaySeconds = INITIAL_RETRY_SECONDS
+            long delaySeconds = NotificationConstants.INITIAL_RETRY_SECONDS
                     * (1L << (notification.attempts() - 1));
 
             nextAttemptAt = clock.instant()

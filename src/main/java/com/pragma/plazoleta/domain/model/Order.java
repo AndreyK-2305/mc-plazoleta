@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.domain.model;
 
+import com.pragma.plazoleta.domain.constants.DomainErrorMessages;
 import com.pragma.plazoleta.domain.exception.InvalidOrderException;
 import com.pragma.plazoleta.domain.exception.InvalidOrderStateException;
 import com.pragma.plazoleta.domain.exception.OrderEmployeeMismatchException;
@@ -52,7 +53,7 @@ public final class Order {
     public static Order restore(Long id, Long customerId, Long restaurantId, Long employeeId, Instant createdAt,
                                 OrderStatus status, List<OrderItem> items) {
         if (id == null || id <= 0) {
-            throw new InvalidOrderException("Persisted order ID must be positive");
+            throw new InvalidOrderException(DomainErrorMessages.PERSISTED_ORDER_ID_MUST_BE_POSITIVE);
         }
         return builder()
                 .id(id)
@@ -67,22 +68,22 @@ public final class Order {
 
     public static void validateRequest(Long customerId, Long restaurantId, List<OrderItem> items) {
         if (customerId == null || customerId <= 0) {
-            throw new InvalidOrderException("Customer ID must be positive");
+            throw new InvalidOrderException(DomainErrorMessages.CUSTOMER_ID_MUST_BE_POSITIVE);
         }
         if (restaurantId == null || restaurantId <= 0) {
-            throw new InvalidOrderException("Restaurant ID must be positive");
+            throw new InvalidOrderException(DomainErrorMessages.RESTAURANT_ID_MUST_BE_POSITIVE);
         }
         if (items == null || items.isEmpty()) {
-            throw new InvalidOrderException("Order must contain at least one dish");
+            throw new InvalidOrderException(DomainErrorMessages.ORDER_MUST_CONTAIN_AT_LEAST_ONE_DISH);
         }
 
         Set<Long> dishIds = new HashSet<>();
         for (OrderItem item : items) {
             if (item == null) {
-                throw new InvalidOrderException("Order items must not be null");
+                throw new InvalidOrderException(DomainErrorMessages.ORDER_ITEMS_MUST_NOT_BE_NULL);
             }
             if (!dishIds.add(item.dishId())) {
-                throw new InvalidOrderException("Order must contain only one item per dish");
+                throw new InvalidOrderException(DomainErrorMessages.ORDER_MUST_CONTAIN_ONLY_ONE_ITEM_PER_DISH);
             }
         }
     }
@@ -91,19 +92,19 @@ public final class Order {
 
         if (employeeId == null || employeeId <= 0) {
             throw new InvalidOrderException(
-                    "Employee ID must be positive"
+                    DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE
             );
         }
 
         if (this.status != OrderStatus.PENDING) {
             throw new InvalidOrderStateException(
-                    "Only pending orders can be assigned"
+                    DomainErrorMessages.ONLY_PENDING_ORDERS_CAN_BE_ASSIGNED
             );
         }
 
         if (this.employeeId != null) {
             throw new InvalidOrderStateException(
-                    "Order already has an assigned employee"
+                    DomainErrorMessages.ORDER_ALREADY_HAS_AN_ASSIGNED_EMPLOYEE
             );
         }
 
@@ -122,13 +123,13 @@ public final class Order {
 
         if (employeeId == null || employeeId <= 0) {
             throw new InvalidOrderException(
-                    "Employee ID must be positive"
+                    DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE
             );
         }
 
         if (this.status != OrderStatus.IN_PREPARATION) {
             throw new InvalidOrderStateException(
-                    "Only orders in preparation can be marked as ready"
+                    DomainErrorMessages.ONLY_ORDERS_IN_PREPARATION_CAN_BE_MARKED_AS
             );
         }
 
@@ -151,13 +152,13 @@ public final class Order {
 
         if (employeeId == null || employeeId <= 0) {
             throw new InvalidOrderException(
-                    "Employee ID must be positive"
+                    DomainErrorMessages.EMPLOYEE_ID_MUST_BE_POSITIVE
             );
         }
 
         if (this.status != OrderStatus.READY) {
             throw new InvalidOrderStateException(
-                    "Only ready orders can be delivered"
+                    DomainErrorMessages.ONLY_READY_ORDERS_CAN_BE_DELIVERED
             );
         }
 
@@ -180,7 +181,7 @@ public final class Order {
 
         if (customerId == null || customerId <= 0) {
             throw new InvalidOrderException(
-                    "Customer ID must be positive"
+                    DomainErrorMessages.CUSTOMER_ID_MUST_BE_POSITIVE
             );
         }
 
@@ -190,7 +191,7 @@ public final class Order {
 
         if (this.status != OrderStatus.PENDING) {
             throw new InvalidOrderStateException(
-                    "Lo sentimos, tu pedido ya está en preparación y no puede cancelarse"
+                    DomainErrorMessages.LO_SENTIMOS_TU_PEDIDO_YA_ESTA_EN_PREPARACION
             );
         }
 

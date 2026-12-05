@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.domain.usecase;
 
+import com.pragma.plazoleta.domain.constants.DomainErrorMessages;
 import com.pragma.plazoleta.domain.exception.TraceabilityIntegrationException;
 import com.pragma.plazoleta.domain.model.TraceabilityEvent;
 import com.pragma.plazoleta.domain.spi.ITraceabilityPublicationPort;
@@ -20,7 +21,7 @@ public class TraceabilityPublicationUseCase {
     public TraceabilityPublicationUseCase(ITraceabilityPublicationPort outbox, IUserEmailPort users,
                                           ITraceabilityServicePort traceability, Duration lease, int maxAttempts) {
         if (lease.isZero() || lease.isNegative() || maxAttempts < 1) {
-            throw new IllegalArgumentException("Invalid traceability publication settings");
+            throw new IllegalArgumentException(DomainErrorMessages.INVALID_TRACEABILITY_PUBLICATION_SETTINGS);
         }
         this.outbox = outbox;
         this.users = users;
