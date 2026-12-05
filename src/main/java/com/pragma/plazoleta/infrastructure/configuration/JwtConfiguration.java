@@ -1,5 +1,8 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
+import com.pragma.plazoleta.infrastructure.constants.JwtConstants;
+import com.pragma.plazoleta.domain.constants.RoleConstants;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,7 +23,7 @@ public class JwtConfiguration {
 
     @Bean
     public JwtDecoder jwtDecoder(
-            @Value("${security.jwt.public-key}") Resource publicKey
+            @Value(InfrastructureProperties.SECURITY_JWT_PUBLIC_KEY) Resource publicKey
     ) throws IOException {
 
         try (var publicStream = publicKey.getInputStream()) {
@@ -34,13 +37,13 @@ public class JwtConfiguration {
                     .build();
 
             OAuth2TokenValidator<Jwt> issuerValidator =
-                    JwtValidators.createDefaultWithIssuer("mc-users");
+                    JwtValidators.createDefaultWithIssuer(JwtConstants.ISSUER);
 
             OAuth2TokenValidator<Jwt> audienceValidator =
                     new JwtClaimValidator<List<String>>(
                             "aud",
                             audience -> audience != null
-                                    && audience.contains("food-court")
+                                    && audience.contains(JwtConstants.AUDIENCE)
                     );
 
             OAuth2TokenValidator<Jwt> expirationValidator =
@@ -50,12 +53,12 @@ public class JwtConfiguration {
 
             OAuth2TokenValidator<Jwt> roleValidator =
                     new JwtClaimValidator<Object>(
-                            "role",
+                            JwtConstants.ROLE_CLAIM,
                             role -> role instanceof String && List.of(
                                     "ADMIN",
-                                    "OWNER",
-                                    "EMPLOYEE",
-                                    "CUSTOMER"
+                                    RoleConstants.OWNER_ROLE,
+                                    RoleConstants.EMPLOYEE_ROLE,
+                                    RoleConstants.CUSTOMER_ROLE
                             ).contains(role)
                     );
 

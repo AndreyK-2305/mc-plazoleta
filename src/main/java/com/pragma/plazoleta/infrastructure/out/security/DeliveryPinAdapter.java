@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.security;
 
+import com.pragma.plazoleta.infrastructure.constants.DeliveryPinConstants;
 import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 
 import javax.crypto.Cipher;
@@ -18,17 +19,6 @@ import java.util.Locale;
 import java.security.MessageDigest;
 
 public class DeliveryPinAdapter implements IDeliveryPinPort {
-
-    private static final String HMAC_ALGORITHM = "HmacSHA256";
-
-    private static final String CIPHER_ALGORITHM =
-            "AES/GCM/NoPadding";
-
-    private static final int IV_LENGTH = 12;
-
-    private static final int TAG_LENGTH = 128;
-
-    private static final int KEY_LENGTH = 32;
 
     private final SecureRandom secureRandom =
             new SecureRandom();
@@ -56,7 +46,7 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
 
         try {
 
-            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            Mac mac = Mac.getInstance(DeliveryPinConstants.HMAC_ALGORITHM);
 
             mac.init(hmacKey);
 
@@ -104,20 +94,20 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
 
         byte[] context = orderContext(orderId);
 
-        byte[] iv = new byte[IV_LENGTH];
+        byte[] iv = new byte[DeliveryPinConstants.IV_LENGTH];
 
         secureRandom.nextBytes(iv);
 
         try {
 
             Cipher cipher = Cipher.getInstance(
-                    CIPHER_ALGORITHM
+                    DeliveryPinConstants.CIPHER_ALGORITHM
             );
 
             cipher.init(
                     Cipher.ENCRYPT_MODE,
                     encryptionKey,
-                    new GCMParameterSpec(TAG_LENGTH, iv)
+                    new GCMParameterSpec(DeliveryPinConstants.TAG_LENGTH, iv)
             );
 
             cipher.updateAAD(context);
@@ -150,7 +140,7 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
         byte[] context = orderContext(orderId);
 
         int expectedLength =
-                IV_LENGTH + 6 + (TAG_LENGTH / 8);
+                DeliveryPinConstants.IV_LENGTH + 6 + (DeliveryPinConstants.TAG_LENGTH / 8);
 
         if (encryptedPin == null
                 || encryptedPin.length != expectedLength) {
@@ -163,25 +153,25 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
         byte[] iv = Arrays.copyOfRange(
                 encryptedPin,
                 0,
-                IV_LENGTH
+                DeliveryPinConstants.IV_LENGTH
         );
 
         byte[] encrypted = Arrays.copyOfRange(
                 encryptedPin,
-                IV_LENGTH,
+                DeliveryPinConstants.IV_LENGTH,
                 encryptedPin.length
         );
 
         try {
 
             Cipher cipher = Cipher.getInstance(
-                    CIPHER_ALGORITHM
+                    DeliveryPinConstants.CIPHER_ALGORITHM
             );
 
             cipher.init(
                     Cipher.DECRYPT_MODE,
                     encryptionKey,
-                    new GCMParameterSpec(TAG_LENGTH, iv)
+                    new GCMParameterSpec(DeliveryPinConstants.TAG_LENGTH, iv)
             );
 
             cipher.updateAAD(context);
@@ -223,7 +213,7 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
 
         this.hmacKey = new SecretKeySpec(
                 decodedHmacKey,
-                HMAC_ALGORITHM
+                DeliveryPinConstants.HMAC_ALGORITHM
         );
 
         this.encryptionKey = new SecretKeySpec(
@@ -243,7 +233,7 @@ public class DeliveryPinAdapter implements IDeliveryPinPort {
         byte[] decodedKey = Base64.getDecoder()
                 .decode(encodedKey);
 
-        if (decodedKey.length != KEY_LENGTH) {
+        if (decodedKey.length != DeliveryPinConstants.KEY_LENGTH) {
             throw new IllegalArgumentException(
                     "Delivery PIN key must contain 32 bytes"
             );

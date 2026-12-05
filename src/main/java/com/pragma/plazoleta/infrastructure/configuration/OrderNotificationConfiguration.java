@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
 import com.pragma.plazoleta.domain.api.IOrderNotificationServicePort;
 import com.pragma.plazoleta.domain.spi.ICustomerContactPort;
 import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
@@ -56,10 +57,10 @@ public class OrderNotificationConfiguration {
     public OrderNotificationScheduler orderNotificationScheduler(
             IOrderNotificationServicePort notificationServicePort,
 
-            @Value("${services.users.customer-contact-token:}")
+            @Value(InfrastructureProperties.SERVICES_USERS_CUSTOMER_CONTACT_TOKEN_OPTIONAL)
             String customerContactToken,
 
-            @Value("${services.messaging.internal-token:}")
+            @Value(InfrastructureProperties.SERVICES_MESSAGING_INTERNAL_TOKEN_OPTIONAL)
             String messagingServiceToken
     ) {
 

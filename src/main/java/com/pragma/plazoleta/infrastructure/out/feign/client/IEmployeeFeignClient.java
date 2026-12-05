@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.infrastructure.out.feign.client;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.pragma.plazoleta.infrastructure.out.feign.configuration.EmployeesFeignConfiguration;
 import com.pragma.plazoleta.infrastructure.out.feign.configuration.UsersFeignConfiguration;
@@ -15,16 +17,16 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 import java.util.UUID;
 
-@FeignClient(name = "employees-service", url = "${services.users.url}",
+@FeignClient(name = "employees-service", url = InfrastructureProperties.USERS_URL,
         configuration = {UsersFeignConfiguration.class, EmployeesFeignConfiguration.class})
 public interface IEmployeeFeignClient {
 
     @PostMapping(value = "/internal/employees", consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<JsonNode> createDisabledEmployee(@RequestHeader("Idempotency-Key") UUID operationId,
+    ResponseEntity<JsonNode> createDisabledEmployee(@RequestHeader(HttpConstants.IDEMPOTENCY_KEY_HEADER) UUID operationId,
                                                                 @RequestBody InternalEmployeeRequest request);
 
     @PostMapping(value = "/internal/employees/{employeeId}/activate", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> activateEmployee(@PathVariable("employeeId") long employeeId,
-                                          @RequestHeader("Idempotency-Key") UUID operationId,
+                                          @RequestHeader(HttpConstants.IDEMPOTENCY_KEY_HEADER) UUID operationId,
                                           @RequestBody InternalEmployeeActivationRequest request);
 }

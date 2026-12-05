@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
+import com.pragma.plazoleta.infrastructure.constants.JwtConstants;
+import com.pragma.plazoleta.domain.constants.RoleConstants;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -24,9 +26,6 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 )
 public class SecurityConfiguration {
 
-    private static final String OWNER_ROLE = "OWNER";
-    private static final String CUSTOMER_ROLE = "CUSTOMER";
-    private static final String EMPLOYEE_ROLE = "EMPLOYEE";
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -58,32 +57,32 @@ public class SecurityConfiguration {
 
                         .requestMatchers(
                                 HttpMethod.GET, "/restaurants"
-                        ).hasRole(CUSTOMER_ROLE)
+                        ).hasRole(RoleConstants.CUSTOMER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.POST, "/restaurants/{restaurantId}/employees"
-                        ).hasRole(OWNER_ROLE)
+                        ).hasRole(RoleConstants.OWNER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.POST, "/dishes"
-                        ).hasRole(OWNER_ROLE)
+                        ).hasRole(RoleConstants.OWNER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.PATCH, "/dishes/*"
-                        ).hasRole(OWNER_ROLE)
+                        ).hasRole(RoleConstants.OWNER_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.PATCH, "/dishes/*/status"
-                        ).hasRole(OWNER_ROLE)
+                        ).hasRole(RoleConstants.OWNER_ROLE)
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/restaurants/*/dishes"
-                        ).hasRole(CUSTOMER_ROLE)
+                        ).hasRole(RoleConstants.CUSTOMER_ROLE)
                         .requestMatchers(HttpMethod.POST, "/orders")
-                        .hasRole(CUSTOMER_ROLE)
+                        .hasRole(RoleConstants.CUSTOMER_ROLE)
 
                         .requestMatchers(HttpMethod.GET, "/orders")
-                        .hasRole(EMPLOYEE_ROLE)
+                        .hasRole(RoleConstants.EMPLOYEE_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.PATCH,
@@ -91,17 +90,17 @@ public class SecurityConfiguration {
                                 "/orders/*/ready",
                                 "/orders/*/deliver"
                         )
-                        .hasRole(EMPLOYEE_ROLE)
+                        .hasRole(RoleConstants.EMPLOYEE_ROLE)
 
                         .requestMatchers(
                                 HttpMethod.PATCH,
                                 "/orders/*/cancel"
                         )
-                        .hasRole(CUSTOMER_ROLE)
+                        .hasRole(RoleConstants.CUSTOMER_ROLE)
                         .requestMatchers(HttpMethod.GET, "/restaurants/{restaurantId}/orders/efficiency")
-                        .hasRole(OWNER_ROLE)
+                        .hasRole(RoleConstants.OWNER_ROLE)
                         .requestMatchers(HttpMethod.GET, "/orders/{orderId}/traceability")
-                        .hasRole(CUSTOMER_ROLE)
+                        .hasRole(RoleConstants.CUSTOMER_ROLE)
                         .anyRequest().denyAll()
                 )
 
@@ -122,7 +121,7 @@ public class SecurityConfiguration {
         JwtGrantedAuthoritiesConverter authoritiesConverter =
                 new JwtGrantedAuthoritiesConverter();
 
-        authoritiesConverter.setAuthoritiesClaimName("role");
+        authoritiesConverter.setAuthoritiesClaimName(JwtConstants.ROLE_CLAIM);
         authoritiesConverter.setAuthorityPrefix("ROLE_");
 
         JwtAuthenticationConverter converter =

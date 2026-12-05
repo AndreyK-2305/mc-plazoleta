@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
 import com.pragma.plazoleta.domain.spi.IDeliveryPinPort;
 import com.pragma.plazoleta.infrastructure.out.security.DeliveryPinAdapter;
 
@@ -13,10 +14,10 @@ public class DeliveryPinConfiguration {
     @Bean
     public IDeliveryPinPort deliveryPinPort(
 
-            @Value("${orders.delivery-pin.hmac-key:}")
+            @Value(InfrastructureProperties.ORDERS_DELIVERY_PIN_HMAC_KEY_OPTIONAL)
             String hmacKey,
 
-            @Value("${orders.delivery-pin.encryption-key:}")
+            @Value(InfrastructureProperties.ORDERS_DELIVERY_PIN_ENCRYPTION_KEY_OPTIONAL)
             String encryptionKey
     ) {
 

@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.jpa.adapter;
 
+import com.pragma.plazoleta.infrastructure.constants.PersistenceConstants;
 import com.pragma.plazoleta.domain.exception.ActiveOrderAlreadyExistsException;
 import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.domain.model.OrderItem;
@@ -32,7 +33,6 @@ import java.util.Optional;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,11 +44,6 @@ import static java.util.stream.Collectors.toList;
 @RequiredArgsConstructor
 public class OrderJpaAdapter implements IOrderPersistencePort {
 
-    private static final int MYSQL_DUPLICATE_KEY = 1062;
-    private static final String ACTIVE_CUSTOMER_CONSTRAINT = "uk_orders_active_customer";
-    private static final List<OrderStatus> ACTIVE_STATUSES = Arrays.stream(OrderStatus.values())
-            .filter(OrderStatus::isActive).toList();
-
     private final IOrderRepository orderRepository;
     private final IRestaurantRepository restaurantRepository;
     private final IDishRepository dishRepository;
@@ -57,7 +52,7 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
 
     @Override
     public boolean existsActiveOrderByCustomerId(Long customerId) {
-        return orderRepository.existsByCustomerIdAndStatusIn(customerId, ACTIVE_STATUSES);
+        return orderRepository.existsByCustomerIdAndStatusIn(customerId, PersistenceConstants.ACTIVE_STATUSES);
     }
 
     @Override
@@ -311,10 +306,10 @@ public class OrderJpaAdapter implements IOrderPersistencePort {
 
     private static boolean isActiveCustomerConflict(DataIntegrityViolationException exception) {
         for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
-            if (cause instanceof ConstraintViolationException violation && violation.getErrorCode() == MYSQL_DUPLICATE_KEY) {
+            if (cause instanceof ConstraintViolationException violation && violation.getErrorCode() == PersistenceConstants.MYSQL_DUPLICATE_KEY) {
                 String constraint = violation.getConstraintName();
-                return ACTIVE_CUSTOMER_CONSTRAINT.equals(constraint)
-                        || ("orders." + ACTIVE_CUSTOMER_CONSTRAINT).equals(constraint);
+                return PersistenceConstants.ACTIVE_CUSTOMER_CONSTRAINT.equals(constraint)
+                        || ("orders." + PersistenceConstants.ACTIVE_CUSTOMER_CONSTRAINT).equals(constraint);
             }
         }
         return false;

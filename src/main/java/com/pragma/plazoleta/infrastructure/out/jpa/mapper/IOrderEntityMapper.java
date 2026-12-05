@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.jpa.mapper;
 
+import org.mapstruct.MappingConstants;
 import com.pragma.plazoleta.domain.model.Order;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.OrderEntity;
 import com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity;
@@ -9,7 +10,7 @@ import org.mapstruct.ReportingPolicy;
 
 import java.time.temporal.ChronoUnit;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR, imports = ChronoUnit.class)
+@Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.ERROR, imports = ChronoUnit.class)
 public interface IOrderEntityMapper {
 
     @Mapping(target = "id", ignore = true)

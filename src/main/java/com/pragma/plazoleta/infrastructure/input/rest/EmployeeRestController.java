@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.input.rest;
 
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.application.dto.request.EmployeeRequestDto;
 import com.pragma.plazoleta.application.dto.response.EmployeeResponseDto;
 import com.pragma.plazoleta.application.handler.impl.EmployeeHandler;
@@ -33,8 +34,6 @@ import java.util.UUID;
 @SecurityRequirement(name = "bearerAuth")
 public class EmployeeRestController {
 
-    private static final String UUID_PATTERN = "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
-
     private final EmployeeHandler employeeHandler;
 
     @PostMapping(path = "/restaurants/{restaurantId}/employees", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -53,7 +52,7 @@ public class EmployeeRestController {
     public ResponseEntity<EmployeeResponseDto> provision(
             @PathVariable("restaurantId") @Positive long restaurantId,
             @Parameter(schema = @Schema(type = "string", format = "uuid"))
-            @RequestHeader("Idempotency-Key") @Pattern(regexp = UUID_PATTERN) String operationId,
+            @RequestHeader(HttpConstants.IDEMPOTENCY_KEY_HEADER) @Pattern(regexp = HttpConstants.UUID_PATTERN) String operationId,
             @Valid @RequestBody EmployeeRequestDto request,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt
     ) {
@@ -64,6 +63,6 @@ public class EmployeeRestController {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> handleUnreadableEmployeeRequest() {
-        return ResponseEntity.badRequest().body(Map.of("message", "Invalid employee request body"));
+        return ResponseEntity.badRequest().body(Map.of(HttpConstants.MESSAGE_KEY, "Invalid employee request body"));
     }
 }

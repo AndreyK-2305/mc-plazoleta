@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.infrastructure.out.feign.client;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.infrastructure.out.feign.dto.CustomerContactResponseDto;
 
 import org.springframework.cloud.openfeign.FeignClient;
@@ -10,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 @FeignClient(
         name = "customer-contact-service",
-        url = "${services.users.url}"
+        url = InfrastructureProperties.USERS_URL
 )
 public interface ICustomerContactFeignClient {
 
@@ -20,7 +22,7 @@ public interface ICustomerContactFeignClient {
             @PathVariable("customerId")
             Long customerId,
 
-            @RequestHeader("X-Service-Token")
+            @RequestHeader(HttpConstants.SERVICE_TOKEN_HEADER)
             String serviceToken
     );
 }

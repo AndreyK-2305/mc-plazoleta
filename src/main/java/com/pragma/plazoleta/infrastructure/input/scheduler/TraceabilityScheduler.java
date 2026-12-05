@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.input.scheduler;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
 import com.pragma.plazoleta.domain.usecase.TraceabilityPublicationUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,7 +16,7 @@ public class TraceabilityScheduler {
         this.publication = publication;
     }
 
-    @Scheduled(fixedDelayString = "${orders.traceability.poll-delay-ms}", scheduler = "traceabilityTaskScheduler")
+    @Scheduled(fixedDelayString = InfrastructureProperties.TRACEABILITY_POLL_DELAY, scheduler = "traceabilityTaskScheduler")
     public void publishNext() {
         try {
             publication.publishNext();

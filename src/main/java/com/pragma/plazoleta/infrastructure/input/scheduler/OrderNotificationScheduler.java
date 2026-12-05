@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.input.scheduler;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
 import com.pragma.plazoleta.domain.api.IOrderNotificationServicePort;
 
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,7 @@ public class OrderNotificationScheduler {
     private final IOrderNotificationServicePort notificationServicePort;
 
     @Scheduled(
-            fixedDelayString = "${orders.notifications.poll-delay-ms:2000}"
+            fixedDelayString = InfrastructureProperties.NOTIFICATION_POLL_DELAY
     )
     public void processNotifications() {
 

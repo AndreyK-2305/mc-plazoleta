@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.infrastructure.out.feign.client;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.infrastructure.out.feign.dto.TraceabilityEventRequestDto;
 
 import org.springframework.cloud.openfeign.FeignClient;
@@ -16,17 +18,17 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 @FeignClient(
         name = "traceability-service",
-        url = "${services.traceability.url}"
+        url = InfrastructureProperties.TRACEABILITY_URL
 )
 public interface ITraceabilityFeignClient {
 
     @GetMapping("/internal/traceability/restaurants/{restaurantId}/efficiency")
     ResponseEntity<RestaurantEfficiencyResponseDto> getEfficiency(
-            @RequestHeader("X-Service-Token") String token, @PathVariable("restaurantId") long restaurantId);
+            @RequestHeader(HttpConstants.SERVICE_TOKEN_HEADER) String token, @PathVariable("restaurantId") long restaurantId);
 
     @GetMapping("/internal/traceability/orders/{orderId}")
     ResponseEntity<OrderTraceabilityResponseDto> getOrderTraceability(
-            @RequestHeader("X-Service-Token") String token, @PathVariable("orderId") long orderId,
+            @RequestHeader(HttpConstants.SERVICE_TOKEN_HEADER) String token, @PathVariable("orderId") long orderId,
             @RequestParam("customerId") long customerId);
 
     @PostMapping(
@@ -35,7 +37,7 @@ public interface ITraceabilityFeignClient {
     )
     ResponseEntity<Void> publishEvent(
 
-            @RequestHeader("X-Service-Token")
+            @RequestHeader(HttpConstants.SERVICE_TOKEN_HEADER)
             String serviceToken,
 
             @RequestBody

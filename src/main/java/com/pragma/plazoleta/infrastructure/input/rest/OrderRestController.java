@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.input.rest;
 
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.application.dto.request.OrderRequestDto;
 import com.pragma.plazoleta.application.dto.response.OrderDetailResponseDto;
 import com.pragma.plazoleta.application.dto.response.OrderResponseDto;
@@ -43,8 +44,6 @@ import java.util.Map;
 public class OrderRestController {
 
     private final IOrderHandler handler;
-
-    private static final String MESSAGE_KEY = "message";
 
     @PostMapping(path = "/orders", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Create an order",
@@ -116,7 +115,7 @@ public class OrderRestController {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> handleUnreadableOrderRequest() {
-        return ResponseEntity.badRequest().body(Map.of("message", "Invalid order request body"));
+        return ResponseEntity.badRequest().body(Map.of(HttpConstants.MESSAGE_KEY, "Invalid order request body"));
     }
     @PatchMapping("/orders/{orderId}/assign")
     @Operation(
@@ -315,13 +314,13 @@ public class OrderRestController {
 
             case INVALID_PIN ->
                     ResponseEntity.badRequest().body(
-                            Map.of("message", "Invalid delivery PIN")
+                            Map.of(HttpConstants.MESSAGE_KEY, "Invalid delivery PIN")
                     );
 
             case TOO_MANY_ATTEMPTS ->
                     ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                             .body(Map.of(
-                                    "message",
+                                    HttpConstants.MESSAGE_KEY,
                                     "Too many delivery PIN attempts"
                             ));
         };

@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.input.rest;
 
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.application.dto.request.DishRequestDto;
 import com.pragma.plazoleta.application.dto.request.DishStatusRequestDto;
 import com.pragma.plazoleta.application.dto.request.DishUpdateRequestDto;
@@ -127,6 +128,6 @@ public class DishRestController {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> handleUnreadableDishRequest() {
-        return ResponseEntity.badRequest().body(Map.of("message", "Invalid dish request body"));
+        return ResponseEntity.badRequest().body(Map.of(HttpConstants.MESSAGE_KEY, "Invalid dish request body"));
     }
 }

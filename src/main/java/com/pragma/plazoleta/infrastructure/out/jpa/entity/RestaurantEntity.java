@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.jpa.entity;
 
+import com.pragma.plazoleta.infrastructure.constants.PersistenceConstants;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -14,7 +15,7 @@ import lombok.Setter;
 
 @Entity
 @Table(name = "restaurants", uniqueConstraints = @UniqueConstraint(
-        name = RestaurantEntity.NIT_UNIQUE_CONSTRAINT,
+        name = PersistenceConstants.NIT_UNIQUE_CONSTRAINT,
         columnNames = "nit"
 ))
 @Getter
@@ -22,8 +23,6 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 public class RestaurantEntity {
-
-    public static final String NIT_UNIQUE_CONSTRAINT = "uk_restaurants_nit";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

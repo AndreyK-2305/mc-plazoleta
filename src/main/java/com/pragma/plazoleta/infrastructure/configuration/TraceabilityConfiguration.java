@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
 import com.pragma.plazoleta.domain.spi.ITraceabilityPublicationPort;
 import com.pragma.plazoleta.domain.spi.ITraceabilityServicePort;
 import com.pragma.plazoleta.domain.spi.IUserEmailPort;
@@ -34,7 +35,7 @@ public class TraceabilityConfiguration {
 
     @Bean
     public ITraceabilityQueryPort traceabilityQueryPort(ITraceabilityFeignClient client,
-            ITraceabilityResponseMapper mapper, @Value("${services.traceability.internal-token:}") String token) {
+            ITraceabilityResponseMapper mapper, @Value(InfrastructureProperties.SERVICES_TRACEABILITY_INTERNAL_TOKEN_OPTIONAL) String token) {
         return new TraceabilityQueryClientAdapter(client, mapper, token);
     }
 
@@ -47,10 +48,10 @@ public class TraceabilityConfiguration {
     @ConditionalOnProperty(name = "orders.traceability.enabled", havingValue = "true")
     public TraceabilityScheduler traceabilityScheduler(
             ITraceabilityPublicationPort outbox, IUserEmailPort users, ITraceabilityServicePort traceability,
-            @Value("${orders.traceability.lease-ms}") long leaseMs,
-            @Value("${orders.traceability.max-attempts}") int maxAttempts,
-            @Value("${services.users.user-email-token}") String usersToken,
-            @Value("${services.traceability.internal-token}") String traceabilityToken) {
+            @Value(InfrastructureProperties.ORDERS_TRACEABILITY_LEASE_MS) long leaseMs,
+            @Value(InfrastructureProperties.ORDERS_TRACEABILITY_MAX_ATTEMPTS) int maxAttempts,
+            @Value(InfrastructureProperties.SERVICES_USERS_USER_EMAIL_TOKEN) String usersToken,
+            @Value(InfrastructureProperties.SERVICES_TRACEABILITY_INTERNAL_TOKEN) String traceabilityToken) {
         if (usersToken.isBlank() || traceabilityToken.isBlank()) {
             throw new IllegalStateException("Both internal credentials are required for traceability publication");
         }

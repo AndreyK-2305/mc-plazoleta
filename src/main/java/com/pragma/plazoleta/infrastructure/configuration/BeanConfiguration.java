@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.configuration;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
 import com.pragma.plazoleta.domain.api.IDishServicePort;
 import com.pragma.plazoleta.domain.api.IEmployeeServicePort;
 import com.pragma.plazoleta.domain.api.IOrderServicePort;
@@ -184,7 +185,7 @@ public class BeanConfiguration {
 
             ICustomerContactFeignClient client,
 
-            @Value("${services.users.customer-contact-token}")
+            @Value(InfrastructureProperties.SERVICES_USERS_CUSTOMER_CONTACT_TOKEN)
             String serviceToken
     ) {
 
@@ -199,7 +200,7 @@ public class BeanConfiguration {
 
             IMessagingFeignClient client,
 
-            @Value("${services.messaging.internal-token}")
+            @Value(InfrastructureProperties.SERVICES_MESSAGING_INTERNAL_TOKEN)
             String serviceToken
     ) {
 
@@ -214,7 +215,7 @@ public class BeanConfiguration {
 
             IUserEmailFeignClient client,
 
-            @Value("${services.users.user-email-token:}")
+            @Value(InfrastructureProperties.SERVICES_USERS_USER_EMAIL_TOKEN_OPTIONAL)
             String serviceToken
     ) {
 
@@ -229,7 +230,7 @@ public class BeanConfiguration {
 
             ITraceabilityFeignClient client,
 
-            @Value("${services.traceability.internal-token:}")
+            @Value(InfrastructureProperties.SERVICES_TRACEABILITY_INTERNAL_TOKEN_OPTIONAL)
             String serviceToken
     ) {
 

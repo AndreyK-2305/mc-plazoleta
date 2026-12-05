@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.feign.adapter;
 
+import com.pragma.plazoleta.infrastructure.constants.MessagingConstants;
 import com.pragma.plazoleta.domain.exception.NotificationIntegrationException;
 import com.pragma.plazoleta.domain.spi.IMessagingServicePort;
 import com.pragma.plazoleta.infrastructure.out.feign.client.IMessagingFeignClient;
@@ -13,21 +14,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
-import java.util.Set;
 import java.util.UUID;
 
 @RequiredArgsConstructor
 public class MessagingServiceClientAdapter
         implements IMessagingServicePort {
-
-    private static final Set<String> ACCEPTED_STATUSES =
-            Set.of(
-                    "accepted",
-                    "queued",
-                    "sending",
-                    "sent",
-                    "delivered"
-            );
 
     private final IMessagingFeignClient client;
 
@@ -91,7 +82,7 @@ public class MessagingServiceClientAdapter
                 || message.messageSid().isBlank()
                 || message.messageSid().length() > 64
                 || message.status() == null
-                || !ACCEPTED_STATUSES.contains(message.status())) {
+                || !MessagingConstants.ACCEPTED_STATUSES.contains(message.status())) {
 
             throw new NotificationIntegrationException(
                     "Invalid messaging response",

@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.infrastructure.out.feign.client;
 
+import com.pragma.plazoleta.infrastructure.constants.InfrastructureProperties;
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.infrastructure.out.feign.dto.OrderReadyMessageRequestDto;
 import com.pragma.plazoleta.infrastructure.out.feign.dto.OrderReadyMessageResponseDto;
 
@@ -12,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 @FeignClient(
         name = "messaging-service",
-        url = "${services.messaging.url}"
+        url = InfrastructureProperties.MESSAGING_URL
 )
 public interface IMessagingFeignClient {
 
@@ -22,7 +24,7 @@ public interface IMessagingFeignClient {
     )
     ResponseEntity<OrderReadyMessageResponseDto> sendOrderReady(
 
-            @RequestHeader("X-Service-Token")
+            @RequestHeader(HttpConstants.SERVICE_TOKEN_HEADER)
             String serviceToken,
 
             @RequestBody

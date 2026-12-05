@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.exceptionhandler;
 
+import com.pragma.plazoleta.infrastructure.constants.HttpConstants;
 import com.pragma.plazoleta.domain.exception.*;
 import com.pragma.plazoleta.infrastructure.exception.UserServiceResponseException;
 import com.pragma.plazoleta.infrastructure.exception.UserServiceUnavailableException;
@@ -68,12 +69,12 @@ public class ControllerAdvisor {
                 errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
 
         return ResponseEntity.badRequest().body(Map.of(
-                "message", "Request validation failed",
+                HttpConstants.MESSAGE_KEY, "Request validation failed",
                 "errors", errors));
     }
 
     private ResponseEntity<Map<String, String>> errorResponse(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(Map.of("message", message));
+        return ResponseEntity.status(status).body(Map.of(HttpConstants.MESSAGE_KEY, message));
     }
 
     @ExceptionHandler(InvalidDishPriceException.class)

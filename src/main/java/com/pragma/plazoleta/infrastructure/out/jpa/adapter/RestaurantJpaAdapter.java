@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.infrastructure.out.jpa.adapter;
 
+import com.pragma.plazoleta.infrastructure.constants.PersistenceConstants;
 import com.pragma.plazoleta.domain.exception.RestaurantAlreadyExistsException;
 import com.pragma.plazoleta.domain.model.PaginatedResult;
 import com.pragma.plazoleta.domain.model.Restaurant;
@@ -19,12 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-import static com.pragma.plazoleta.infrastructure.out.jpa.entity.RestaurantEntity.NIT_UNIQUE_CONSTRAINT;
+import static com.pragma.plazoleta.infrastructure.constants.PersistenceConstants.NIT_UNIQUE_CONSTRAINT;
 
 @RequiredArgsConstructor
 public class RestaurantJpaAdapter implements IRestaurantPersistencePort {
-
-    private static final int MYSQL_DUPLICATE_KEY = 1062;
 
     private final IRestaurantRepository restaurantRepository;
     private final IRestaurantEntityMapper restaurantEntityMapper;
@@ -88,7 +87,7 @@ public class RestaurantJpaAdapter implements IRestaurantPersistencePort {
     private boolean isDuplicateNit(DataIntegrityViolationException exception) {
         for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
             if (cause instanceof ConstraintViolationException violation
-                    && violation.getErrorCode() == MYSQL_DUPLICATE_KEY) {
+                    && violation.getErrorCode() == PersistenceConstants.MYSQL_DUPLICATE_KEY) {
                 String constraintName = violation.getConstraintName();
                 // MySQL may qualify the unique index name with the table name.
                 return NIT_UNIQUE_CONSTRAINT.equals(constraintName)
