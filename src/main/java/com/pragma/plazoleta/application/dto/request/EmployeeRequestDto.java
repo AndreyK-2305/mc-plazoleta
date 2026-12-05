@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.application.dto.request;
 
+import com.pragma.plazoleta.application.constants.ApplicationErrorMessages;
+import com.pragma.plazoleta.application.constants.ValidationConstants;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.pragma.plazoleta.application.validation.BcryptPasswordLength;
@@ -12,11 +14,11 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 public record EmployeeRequestDto(
-        @NotBlank @Size(max = 255) String name,
-        @NotBlank @Size(max = 255) String lastName,
-        @NotBlank @Size(max = 255) @Pattern(regexp = "^\\d+$") String documentNumber,
-        @NotBlank @Size(max = 13) @Pattern(regexp = "^\\+?\\d+$") String phoneNumber,
-        @NotBlank @Email @Size(max = 255) String email,
+        @NotBlank @Size(max = ValidationConstants.MAX_TEXT_LENGTH) String name,
+        @NotBlank @Size(max = ValidationConstants.MAX_TEXT_LENGTH) String lastName,
+        @NotBlank @Size(max = ValidationConstants.MAX_TEXT_LENGTH) @Pattern(regexp = ValidationConstants.DIGITS_PATTERN) String documentNumber,
+        @NotBlank @Size(max = ValidationConstants.MAX_PHONE_NUMBER_LENGTH) @Pattern(regexp = ValidationConstants.PHONE_NUMBER_PATTERN) String phoneNumber,
+        @NotBlank @Email @Size(max = ValidationConstants.MAX_TEXT_LENGTH) String email,
         @NotNull @Positive @Schema(description = "Current role ID for EMPLOYEE") Long roleId,
         @NotBlank @BcryptPasswordLength
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String password
@@ -25,7 +27,7 @@ public record EmployeeRequestDto(
     @JsonSetter("ownerId")
     @Schema(hidden = true)
     public void rejectOwnerId(Object ignored) {
-        throw new IllegalArgumentException("Owner ID must come from the authenticated token");
+        throw new IllegalArgumentException(ApplicationErrorMessages.OWNER_ID_MUST_COME_FROM_THE_AUTHENTICATED_TOKEN);
     }
 
     @Override

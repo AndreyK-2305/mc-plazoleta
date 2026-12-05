@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.application.mapper;
 
+import org.mapstruct.MappingConstants;
 import com.pragma.plazoleta.application.dto.request.DishRequestDto;
 import com.pragma.plazoleta.domain.model.Dish;
 
@@ -8,7 +9,7 @@ import org.mapstruct.Mapping;
 import org.mapstruct.ReportingPolicy;
 
 @Mapper(
-        componentModel = "spring",
+        componentModel = MappingConstants.ComponentModel.SPRING,
         unmappedTargetPolicy = ReportingPolicy.ERROR
 )
 public interface IDishRequestMapper {

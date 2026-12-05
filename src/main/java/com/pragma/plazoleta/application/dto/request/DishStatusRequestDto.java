@@ -1,5 +1,6 @@
 package com.pragma.plazoleta.application.dto.request;
 
+import com.pragma.plazoleta.application.constants.ApplicationErrorMessages;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
@@ -16,7 +17,7 @@ import java.io.IOException;
 @Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public class DishStatusRequestDto {
 
-    @NotNull(message = "Active status is required")
+    @NotNull(message = ApplicationErrorMessages.ACTIVE_STATUS_IS_REQUIRED)
     @Schema(implementation = Boolean.class, requiredMode = Schema.RequiredMode.REQUIRED)
     private Boolean active;
 
@@ -25,7 +26,7 @@ public class DishStatusRequestDto {
         @Override
         public DishStatusRequestDto deserialize(JsonParser parser, DeserializationContext context) throws IOException {
             if (!parser.isExpectedStartObjectToken()) {
-                return context.reportInputMismatch(DishStatusRequestDto.class, "Expected a dish status object");
+                return context.reportInputMismatch(DishStatusRequestDto.class, ApplicationErrorMessages.EXPECTED_A_DISH_STATUS_OBJECT);
             }
 
             DishStatusRequestDto request = new DishStatusRequestDto();
@@ -34,15 +35,15 @@ public class DishStatusRequestDto {
                 return request;
             }
             if (property != JsonToken.FIELD_NAME || !"active".equals(parser.currentName())) {
-                return context.reportInputMismatch(DishStatusRequestDto.class, "Only active may be supplied");
+                return context.reportInputMismatch(DishStatusRequestDto.class, ApplicationErrorMessages.ONLY_ACTIVE_MAY_BE_SUPPLIED);
             }
 
             JsonToken value = parser.nextToken();
             if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE) {
-                return context.reportInputMismatch(DishStatusRequestDto.class, "Active status must be a JSON boolean");
+                return context.reportInputMismatch(DishStatusRequestDto.class, ApplicationErrorMessages.ACTIVE_STATUS_MUST_BE_A_JSON_BOOLEAN);
             }
             if (parser.nextToken() != JsonToken.END_OBJECT) {
-                return context.reportInputMismatch(DishStatusRequestDto.class, "Only active may be supplied");
+                return context.reportInputMismatch(DishStatusRequestDto.class, ApplicationErrorMessages.ONLY_ACTIVE_MAY_BE_SUPPLIED);
             }
 
             request.active = value == JsonToken.VALUE_TRUE;

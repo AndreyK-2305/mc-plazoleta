@@ -1,5 +1,7 @@
 package com.pragma.plazoleta.application.dto.request;
 
+import com.pragma.plazoleta.application.constants.ApplicationErrorMessages;
+import com.pragma.plazoleta.application.constants.ValidationConstants;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -18,19 +20,19 @@ public class DishUpdateRequestDto {
 
     @JsonSetter(nulls = Nulls.FAIL)
     @JsonDeserialize(using = DishPriceDeserializer.class)
-    @Positive(message = "Price must be greater than zero")
+    @Positive(message = ApplicationErrorMessages.PRICE_MUST_BE_GREATER_THAN_ZERO)
     @Schema(description = "New positive 32-bit JSON integer price", example = "15000")
     private Integer price;
 
-    @Pattern(regexp = "(?s).*[^\\p{javaWhitespace}].*", message = "Description must not be blank")
-    @Size(max = 1000, message = "Description must not exceed 1000 characters")
+    @Pattern(regexp = ValidationConstants.NON_BLANK_PATTERN, message = ApplicationErrorMessages.DESCRIPTION_MUST_NOT_BE_BLANK)
+    @Size(max = ValidationConstants.MAX_DESCRIPTION_LENGTH, message = ApplicationErrorMessages.DESCRIPTION_MUST_NOT_EXCEED_1000_CHARACTERS)
     @Schema(type = "string", description = "New non-blank description", example = "Served with fries")
     private String description;
 
     @JsonSetter(value = "description", nulls = Nulls.FAIL)
     public void setDescription(JsonNode value) {
         if (!value.isTextual()) {
-            throw new IllegalArgumentException("Description must be a JSON string");
+            throw new IllegalArgumentException(ApplicationErrorMessages.DESCRIPTION_MUST_BE_A_JSON_STRING);
         }
         description = value.textValue();
     }
